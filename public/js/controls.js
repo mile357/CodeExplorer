@@ -1,31 +1,52 @@
 /**
- * Canvas pointer (orbit/pan/click/hover + Plane 1 view-tab switching),
- * wheel zoom, and keyboard shortcut bindings.
+ * 2D orthographic canvas controls: drag-to-pan, cursor-anchored wheel zoom,
+ * hover/click/double-click picking, and keyboard shortcuts.
  */
 
-import { clampCameraTarget, pickAtScreen, setCameraPreset } from "./camera.js";
+import { clampCameraTarget, pickAtScreen, zoomCameraAtScreen } from "./camera.js";
+
+const EMPTY_HIT = Object.freeze({ kind: null, nodeId: null, viewTabId: null, filePath: null, folderId: null });
+
+function hitKey(hit) {
+  if (!hit || !hit.kind) return "";
+  return `${hit.kind}:${hit.nodeId || ""}:${hit.viewTabId || ""}:${hit.filePath || ""}:${hit.folderId || ""}`;
+}
 
 export function bindViewportControls({
   canvas,
   getState,
   isModalOpen,
   onSelectHit,
-  onHoverNode,
+  onDoubleClickHit,
+  onHoverHit,
   onCameraChange,
-  onSelectPreset,
-  onTogglePlane,
+  onToggleExpandAll,
+  onToggleDirectTrace,
+  onFitView,
 }) {
   let pointerDown = false;
-  let dragMode = "orbit";
   let movedPixels = 0;
   let lastX = 0;
   let lastY = 0;
+  let lastHoverKey = "";
 
   canvas.addEventListener("contextmenu", (event) => event.preventDefault());
 
+  function localCoords(event) {
+    const rect = canvas.getBoundingClientRect();
+    return { sx: event.clientX - rect.left, sy: event.clientY - rect.top };
+  }
+
+  function clearHover() {
+    if (!lastHoverKey) return;
+    lastHoverKey = "";
+    canvas.classList.remove("is-hovering");
+    onHoverHit?.(EMPTY_HIT);
+  }
+
   canvas.addEventListener("pointerdown", (event) => {
+    if (event.button !== 0 && event.button !== 2) return;
     pointerDown = true;
-    dragMode = event.button === 2 || event.shiftKey ? "pan" : "orbit";
     movedPixels = 0;
     lastX = event.clientX;
     lastY = event.clientY;
@@ -35,10 +56,6 @@ export function bindViewportControls({
 
   canvas.addEventListener("pointermove", (event) => {
     const state = getState();
-    const rect = canvas.getBoundingClientRect();
-    const sx = event.clientX - rect.left;
-    const sy = event.clientY - rect.top;
-
     if (pointerDown) {
       const dx = event.clientX - lastX;
       const dy = event.clientY - lastY;
@@ -46,38 +63,26 @@ export function bindViewportControls({
       lastY = event.clientY;
       movedPixels += Math.hypot(dx, dy);
 
-      if (dragMode === "pan") {
-        const factor = state.camera.distance * 0.0014;
-        state.camera.target.panX -= dx * factor;
-        state.camera.target.panY -= dy * factor;
-      } else {
-        state.camera.target.yaw += dx * 0.007;
-        state.camera.target.pitch -= dy * 0.007;
-      }
+      const zoom = state.camera.target.zoom || state.camera.zoom || 1;
+      state.camera.target.panX -= dx / zoom;
+      state.camera.target.panY -= dy / zoom;
       clampCameraTarget(state.camera);
-      state.camera.preset = null;
-      onCameraChange(null);
+      onCameraChange?.();
       return;
     }
 
-    const hit = pickAtScreen(
-      sx,
-      sy,
-      state.layout,
-      Array.from(state.visiblePlanes),
-      state.zSpacing,
-      state.camera,
-      state.viewportW,
-      state.viewportH
-    );
-    if (hit.nodeId !== state.hoveredId) {
-      canvas.classList.toggle("is-hovering", Boolean(hit.nodeId || hit.viewTabId));
-      onHoverNode(hit.nodeId);
+    const { sx, sy } = localCoords(event);
+    const hit = pickAtScreen(sx, sy, state.renderLayout || state.layout, state.camera, state.viewportW, state.viewportH);
+    const nextKey = hitKey(hit);
+    if (nextKey !== lastHoverKey) {
+      lastHoverKey = nextKey;
+      canvas.classList.toggle("is-hovering", Boolean(nextKey));
+      onHoverHit?.(hit);
     }
   });
 
-  canvas.addEventListener("pointerup", (event) => {
-    if (!pointerDown) return;
+  function endDrag(event) {
+    if (!pointerDown) return false;
     pointerDown = false;
     canvas.classList.remove("is-dragging");
     try {
@@ -85,22 +90,29 @@ export function bindViewportControls({
     } catch {
       // Ignore if pointer capture already ended.
     }
+    return true;
+  }
 
+  canvas.addEventListener("pointerup", (event) => {
+    if (!endDrag(event)) return;
     if (movedPixels < 6) {
       const state = getState();
-      const rect = canvas.getBoundingClientRect();
-      const hit = pickAtScreen(
-        event.clientX - rect.left,
-        event.clientY - rect.top,
-        state.layout,
-        Array.from(state.visiblePlanes),
-        state.zSpacing,
-        state.camera,
-        state.viewportW,
-        state.viewportH
-      );
-      onSelectHit(hit);
+      const { sx, sy } = localCoords(event);
+      const hit = pickAtScreen(sx, sy, state.renderLayout || state.layout, state.camera, state.viewportW, state.viewportH);
+      onSelectHit?.(hit);
     }
+  });
+
+  canvas.addEventListener("pointercancel", (event) => endDrag(event));
+  canvas.addEventListener("pointerleave", () => {
+    if (!pointerDown) clearHover();
+  });
+
+  canvas.addEventListener("dblclick", (event) => {
+    const state = getState();
+    const { sx, sy } = localCoords(event);
+    const hit = pickAtScreen(sx, sy, state.renderLayout || state.layout, state.camera, state.viewportW, state.viewportH);
+    onDoubleClickHit?.(hit);
   });
 
   canvas.addEventListener(
@@ -108,30 +120,29 @@ export function bindViewportControls({
     (event) => {
       event.preventDefault();
       const state = getState();
-      state.camera.target.distance += event.deltaY * 0.0065;
+      const { sx, sy } = localCoords(event);
+      const factor = Math.max(0.75, Math.min(1.35, Math.exp(-event.deltaY * 0.0015)));
+      zoomCameraAtScreen(state.camera, sx, sy, factor, state.viewportW, state.viewportH);
       clampCameraTarget(state.camera);
-      onCameraChange(state.camera.preset);
+      onCameraChange?.();
     },
     { passive: false }
   );
 
   window.addEventListener("keydown", (event) => {
-    if (isModalOpen?.()) return;
+    if (isModalOpen?.() || event.metaKey || event.ctrlKey || event.altKey) return;
     const tag = event.target?.tagName;
-    if (tag === "INPUT" || tag === "TEXTAREA") return;
+    if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
 
+    const k = event.key.toLowerCase();
     if (event.key === "Escape") {
-      onSelectHit({ nodeId: null, viewTabId: null });
-    } else if (event.key === "r" || event.key === "R") {
-      const state = getState();
-      setCameraPreset(state.camera, "isometric");
-      onSelectPreset("isometric");
-    } else if (event.key === "e" || event.key === "E") {
-      const state = getState();
-      setCameraPreset(state.camera, "expose", state.viewportW, state.viewportH, Boolean(state.selectedId));
-      onSelectPreset("expose");
-    } else if (["1", "2", "3", "4"].includes(event.key)) {
-      onTogglePlane(Number(event.key));
+      onSelectHit?.(EMPTY_HIT);
+    } else if (k === "x") {
+      onToggleExpandAll?.();
+    } else if (k === "d") {
+      onToggleDirectTrace?.();
+    } else if (k === "r") {
+      onFitView?.();
     }
   });
 }

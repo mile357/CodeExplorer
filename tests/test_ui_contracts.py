@@ -10,7 +10,12 @@ import subprocess
 import sys
 import unittest
 
-from code_explorer.schema import compute_fan_out, compute_focus_subgraph, validate_graph
+from code_explorer.schema import (
+    compute_fan_out,
+    compute_file_focus_subgraph,
+    compute_focus_subgraph,
+    validate_graph,
+)
 
 PROJECT_ROOT = pathlib.Path(__file__).resolve().parent.parent
 TOKENS_CSS = PROJECT_ROOT / "public" / "css" / "tokens.css"
@@ -183,18 +188,33 @@ for (const path of files) {{
             f"JS syntax error:\n{syntax_res.stdout}\n{syntax_res.stderr}",
         )
 
-        # 2. Differential parity (Python vs JS) + 3D projection <-> ray-plane pick roundtrip
+        # 2. Differential parity (Python vs JS) + Living Atlas / Thread layout & 2D picking roundtrip
         graph = json.loads(DEMO_GRAPH_PATH.read_text(encoding="utf-8"))
         py_fan = {n["id"]: compute_fan_out(graph, n["id"]) for n in graph["nodes"]}
         py_sub = {
             n["id"]: sorted(compute_focus_subgraph(graph, n["id"])["nodeIds"])
             for n in graph["nodes"]
         }
+        py_file_focus = {}
+        for f_meta in graph.get("files", []):
+            fp = f_meta["path"]
+            ff = compute_file_focus_subgraph(graph, fp)
+            py_file_focus[fp] = {
+                "fileNodeIds": sorted(ff["fileNodeIds"]),
+                "nodeIds": sorted(ff["nodeIds"]),
+                "edgeIds": sorted(ff["edgeIds"]),
+                "upstreamUiIds": sorted(ff["upstreamUiIds"]),
+                "touchedFiles": ff["touchedFiles"],
+                "severity": ff["severity"],
+                "isOrphan": ff["isOrphan"],
+            }
 
         harness = f"""
-import {{ validateGraph, computeFocusSubgraph, computeFanOut }} from "{PUBLIC_JS / 'schema.js'}";
-import {{ buildSceneLayout, isNodeVisibleInView }} from "{PUBLIC_JS / 'layout.js'}";
-import {{ computeExposeLayout, createCameraState, getPlaneTransform, projectPoint, pickAtScreen, CAMERA_PRESETS }} from "{PUBLIC_JS / 'camera.js'}";
+import {{ validateGraph, computeFocusSubgraph, computeFileFocusSubgraph, computeFanOut }} from "{PUBLIC_JS / 'schema.js'}";
+import {{ buildAtlasModel }} from "{PUBLIC_JS / 'atlas-tree.js'}";
+import {{ buildAtlasLayout, isNodeVisibleInView }} from "{PUBLIC_JS / 'layout.js'}";
+import {{ createMotionState, stepMotion }} from "{PUBLIC_JS / 'motion.js'}";
+import {{ createCameraState, fitBoundsToViewport, worldToScreen, screenToWorld, pickAtScreen }} from "{PUBLIC_JS / 'camera.js'}";
 import {{ tokenizeLine }} from "{PUBLIC_JS / 'syntax.js'}";
 import {{ buildAskPrompt }} from "{PUBLIC_JS / 'inspector.js'}";
 
@@ -205,9 +225,11 @@ if (errs.length !== 0) throw new Error("JS validateGraph failed: " + errs.join("
 const badVectors = [
   null,
   {{}},
-  {{ version: "0.2.0", projectName: "bad", nodes: [{{ id: "a", plane: 5, kind: "btn", label: "x", filePath: "a.js", lineStart: 1, lineEnd: 1, codeSnippet: "" }}], edges: [] }},
-  {{ version: "0.2.0", projectName: "bad", nodes: [{{ id: "a", plane: 1, kind: "btn", label: "x", filePath: "../escape.js", lineStart: 1, lineEnd: 1, codeSnippet: "" }}], edges: [] }},
-  {{ version: "0.2.0", projectName: "bad", nodes: [], edges: [{{ id: "e1", from: "missing", to: "missing2", kind: "handles" }}] }},
+  {{ version: "0.3.0", projectName: "bad", nodes: [{{ id: "a", plane: 5, kind: "btn", label: "x", filePath: "a.js", lineStart: 1, lineEnd: 1, codeSnippet: "" }}], edges: [] }},
+  {{ version: "0.3.0", projectName: "bad", nodes: [{{ id: "a", plane: 1, kind: "btn", label: "x", filePath: "../escape.js", lineStart: 1, lineEnd: 1, codeSnippet: "" }}], edges: [] }},
+  {{ version: "0.3.0", projectName: "bad", nodes: [], edges: [{{ id: "e1", from: "missing", to: "missing2", kind: "handles" }}] }},
+  {{ version: "0.3.0", projectName: "bad", nodes: [], edges: [], files: [{{ path: "../bad.js", folder: "", role: "logic", lineCount: 5 }}] }},
+  {{ version: "0.3.0", projectName: "bad", nodes: [], edges: [], files: [{{ path: "ok.js", folder: "", role: "bogus", lineCount: 5 }}] }},
 ];
 for (const vec of badVectors) {{
   if (validateGraph(vec).length === 0) throw new Error("JS failed to reject invalid vector");
@@ -220,39 +242,107 @@ for (const n of graph.nodes) {{
   jsSub[n.id] = Array.from(computeFocusSubgraph(graph, n.id).nodeIds).sort();
 }}
 
-// Verify adaptive Exposé chooses 2x2 four-square on standard desktops and 4x1 on super-ultrawides
-if (computeExposeLayout(1440, 900, false).cols !== 2) throw new Error("Expected 2x2 Exposé on 1440x900");
-if (computeExposeLayout(3440, 1080, false).cols !== 4) throw new Error("Expected 4x1 Exposé on 3440x1080");
+const jsFileFocus = {{}};
+for (const fMeta of (graph.files || [])) {{
+  const ff = computeFileFocusSubgraph(graph, fMeta.path);
+  jsFileFocus[fMeta.path] = {{
+    fileNodeIds: Array.from(ff.fileNodeIds).sort(),
+    nodeIds: Array.from(ff.nodeIds).sort(),
+    edgeIds: Array.from(ff.edgeIds).sort(),
+    upstreamUiIds: Array.from(ff.upstreamUiIds).sort(),
+    touchedFiles: ff.touchedFiles,
+    severity: ff.severity,
+    isOrphan: ff.isOrphan,
+  }};
+}}
 
-// Verify 3D projection -> ray-plane picking across all 4 presets (incl. 2x2 Expose) & all Plane 1 views
-const vw = 1280, vh = 800, zSpacing = 1.55;
+// Verify zero file shredding in Living Atlas model
+const model = buildAtlasModel(graph);
+if (model.filesByPath.has("index.html")) throw new Error("Pure UI index.html should not duplicate as a code file card");
+const appFile = model.filesByPath.get("app.js");
+if (!appFile || appFile.symbolCount !== 2 || appFile.column !== 1) throw new Error("app.js must unify both symbols in Col 1");
+const storeFile = model.filesByPath.get("state/task-store.js");
+if (!storeFile || storeFile.symbolCount !== 5 || storeFile.column !== 1) throw new Error("state/task-store.js must unify all 5 symbols");
+const apiFile = model.filesByPath.get("api/client.js");
+if (!apiFile || apiFile.column !== 2) throw new Error("api/client.js must sit in Col 2 (API & SERVER)");
+
+// Verify 2D projection <-> pickAtScreen roundtrip across all views, collapsed files, folders, and expanded symbols
+const vw = 1280, vh = 800;
 for (const viewId of ["tasks", "notes", "settings"]) {{
-  const layout = buildSceneLayout(graph, viewId);
-  for (const preset of Object.keys(CAMERA_PRESETS)) {{
-    const cam = createCameraState(preset);
-    const t1 = getPlaneTransform(1, zSpacing, cam);
-    for (const tab of layout.viewTabRects) {{
-      const pt = projectPoint(tab.rect.cx + t1.offsetX, tab.rect.cy + t1.offsetY, t1.z, cam, vw, vh);
-      const hit = pickAtScreen(pt.sx, pt.sy, layout, [1, 2, 3, 4], zSpacing, cam, vw, vh);
-      if (hit.viewTabId !== tab.viewId) {{
-        throw new Error(`Tab pick mismatch on ${{preset}}/${{viewId}} for ${{tab.viewId}}: got ${{hit.viewTabId}}`);
-      }}
+  const layout = buildAtlasLayout(graph, {{ activeView: viewId, mode: "atlas" }});
+  if (layout.meridianX === null) throw new Error("Expected Browser/Network meridianX on PulseDeck");
+  const cam = createCameraState();
+  fitBoundsToViewport(cam, layout.worldBounds, vw, vh, false, true);
+
+  for (const tab of layout.viewTabRects) {{
+    const pt = worldToScreen(tab.rect.cx, tab.rect.cy, cam, vw, vh);
+    const inv = screenToWorld(pt.sx, pt.sy, cam, vw, vh);
+    if (Math.abs(inv.wx - tab.rect.cx) > 0.01 || Math.abs(inv.wy - tab.rect.cy) > 0.01) throw new Error("screenToWorld inverse drift");
+    const hit = pickAtScreen(pt.sx, pt.sy, layout, cam, vw, vh);
+    if (hit.kind !== "tab" || hit.viewTabId !== tab.viewId) {{
+      throw new Error(`Tab pick mismatch on ${{viewId}} for ${{tab.viewId}}: got ${{JSON.stringify(hit)}}`);
     }}
-    const planesToCheck = preset === "expose" ? [1, 2, 3, 4] : [1];
-    for (const pid of planesToCheck) {{
-      const tp = getPlaneTransform(pid, zSpacing, cam);
-      for (const node of layout.nodesByPlane.get(pid)) {{
-        if (!isNodeVisibleInView(node, viewId)) continue;
-        const placed = layout.placedNodes.get(node.id);
-        const pt = projectPoint(placed.rect.cx + tp.offsetX, placed.rect.cy + tp.offsetY, tp.z, cam, vw, vh);
-        const hit = pickAtScreen(pt.sx, pt.sy, layout, [1, 2, 3, 4], zSpacing, cam, vw, vh);
-        if (hit.nodeId !== node.id) {{
-          throw new Error(`Ray pick mismatch on ${{preset}}/${{viewId}}/P${{pid}} for ${{node.id}}: got ${{hit.nodeId}}`);
-        }}
-      }}
+  }}
+  for (const item of layout.uiWidgetRects.values()) {{
+    if (!isNodeVisibleInView(item.node, viewId) || item.node.uiMeta?.widget === "nav") continue;
+    const pt = worldToScreen(item.rect.cx, item.rect.cy, cam, vw, vh);
+    const hit = pickAtScreen(pt.sx, pt.sy, layout, cam, vw, vh);
+    if (hit.kind !== "node" || hit.nodeId !== item.node.id) {{
+      throw new Error(`UI widget pick mismatch on ${{viewId}} for ${{item.node.id}}: got ${{JSON.stringify(hit)}}`);
+    }}
+  }}
+  for (const card of layout.fileCards) {{
+    const pt = worldToScreen(card.headerRect.cx, card.headerRect.cy, cam, vw, vh);
+    const hit = pickAtScreen(pt.sx, pt.sy, layout, cam, vw, vh);
+    if (hit.kind !== "file" || hit.filePath !== card.file.path) {{
+      throw new Error(`File card pick mismatch for ${{card.file.path}}: got ${{JSON.stringify(hit)}}`);
+    }}
+  }}
+  for (const box of layout.folderBoxes) {{
+    const pt = worldToScreen(box.headerRect.cx, box.headerRect.cy, cam, vw, vh);
+    const hit = pickAtScreen(pt.sx, pt.sy, layout, cam, vw, vh);
+    if (hit.kind !== "folder" || hit.folderId !== box.folder.id) {{
+      throw new Error(`Folder header pick mismatch for ${{box.folder.id}}: got ${{JSON.stringify(hit)}}`);
     }}
   }}
 }}
+
+// Verify expanded symbol picking & in-place Isolate filtering (preserves depth columns)
+const expandedLayout = buildAtlasLayout(graph, {{ activeView: "tasks", expandAll: true }});
+const expCam = createCameraState();
+fitBoundsToViewport(expCam, expandedLayout.worldBounds, vw, vh, false, true);
+for (const card of expandedLayout.fileCards) {{
+  for (const sym of card.symbols) {{
+    const pt = worldToScreen(sym.rect.cx, sym.rect.cy, expCam, vw, vh);
+    const hit = pickAtScreen(pt.sx, pt.sy, expandedLayout, expCam, vw, vh);
+    if (hit.kind !== "node" || hit.nodeId !== sym.node.id) {{
+      throw new Error(`Expanded symbol pick mismatch for ${{sym.node.id}}: got ${{JSON.stringify(hit)}}`);
+    }}
+  }}
+}}
+
+const formSub = computeFocusSubgraph(graph, "ui:task-form");
+const isolatedLayout = buildAtlasLayout(graph, {{ activeView: "tasks", isolateActive: true, activeFocusIds: formSub.nodeIds, focusNodeId: "ui:task-form" }});
+if (!isolatedLayout.isolated || isolatedLayout.fileCards.length < 3 || isolatedLayout.fileCards.length > 5) {{
+  throw new Error(`Unexpected isolated file count for ui:task-form: ${{isolatedLayout.fileCards.length}}`);
+}}
+if (!isolatedLayout.fileCards.every((c) => c.expanded)) throw new Error("Isolated active files must auto-expand");
+if (isolatedLayout.meridianX === null) throw new Error("Isolated view must preserve Browser/Network meridian");
+
+// Verify spring motion smoothly interpolates unfolding files, staggered wires, and respects reducedMotion
+const restLayout = buildAtlasLayout(graph, {{ activeView: "tasks" }});
+const activeLayout = buildAtlasLayout(graph, {{ activeView: "tasks", activeFocusIds: formSub.nodeIds, focusNodeId: "ui:task-form" }});
+const motion = createMotionState();
+stepMotion(motion, restLayout, {{}}, 0.016, false);
+const focusPayload = {{ selectedId: "ui:task-form", activeFocusId: "ui:task-form", connectedNodeIds: formSub.nodeIds, connectedEdgeIds: formSub.edgeIds, edgeHops: formSub.edgeHops, isHoverOnly: false }};
+const mid = stepMotion(motion, activeLayout, focusPayload, 0.05, false);
+if (!mid.animating) throw new Error("Expected motion to animate during file unfold & wire reveal");
+if (!mid.originPulse) throw new Error("Expected origin selection ripple on click");
+let settled = mid;
+for (let i = 0; i < 60; i += 1) settled = stepMotion(motion, activeLayout, focusPayload, 0.032, false);
+if (settled.animating) throw new Error("Motion springs did not converge within 2s");
+const reduced = stepMotion(motion, restLayout, {{}}, 0.016, true);
+if (reduced.animating) throw new Error("reducedMotion must snap without animating");
 
 // Verify XSS payload stays inert tokenized text
 const xssLine = '<img src=x onerror="alert(1)">';
@@ -270,7 +360,7 @@ if (!askPrompt.includes("https://github.com/mile357/CodeExplorer") || !askPrompt
   throw new Error("buildAskPrompt missing CodeExplorer URL, target repo URL, or code snippet");
 }}
 
-print(JSON.stringify({{ jsFan, jsSub }}));
+print(JSON.stringify({{ jsFan, jsSub, jsFileFocus }}));
 """
         res = subprocess.run(
             [jsc, "-m", "-e", harness],
@@ -282,6 +372,7 @@ print(JSON.stringify({{ jsFan, jsSub }}));
         out = json.loads(res.stdout.strip().splitlines()[-1])
         self.assertEqual(out["jsFan"], py_fan)
         self.assertEqual(out["jsSub"], py_sub)
+        self.assertEqual(out["jsFileFocus"], py_file_focus)
 
 
 if __name__ == "__main__":

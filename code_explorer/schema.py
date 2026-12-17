@@ -25,6 +25,7 @@ ALLOWED_EDGE_KINDS: tuple[str, ...] = (
 
 ALLOWED_BOUNDARIES: tuple[str, ...] = ("browser", "network", "storage", "mock")
 ALLOWED_PERSISTENCE: tuple[str, ...] = ("memory", "localStorage", "remote", "mock")
+ALLOWED_FILE_ROLES: tuple[str, ...] = ("ui", "component", "style", "logic", "api", "backend", "other")
 
 PLANE_DEFINITIONS: tuple[dict[str, Any], ...] = (
     {"id": 1, "code": "01", "label": "UI Wireframe", "shortLabel": "UI"},
@@ -96,6 +97,51 @@ def _validate_ui_shell(ui_shell: Any) -> list[str]:
                     errors.append(f"Duplicate uiShell view id: {v['id']}")
                 else:
                     seen_views.add(v["id"])
+    return errors
+
+
+def _validate_files(files: Any) -> list[str]:
+    if not isinstance(files, list):
+        return ["files must be an array"]
+    errors: list[str] = []
+    seen_paths: set[str] = set()
+    for idx, entry in enumerate(files):
+        prefix = f"files[{idx}]"
+        if not isinstance(entry, dict):
+            errors.append(f"{prefix} must be an object")
+            continue
+
+        path = entry.get("path")
+        if not _is_safe_relative_path(path):
+            errors.append(f"{prefix}.path must be a safe relative path")
+        elif path in seen_paths:
+            errors.append(f"Duplicate file path: {path}")
+        else:
+            seen_paths.add(path)
+
+        folder = entry.get("folder")
+        if not isinstance(folder, str) or (folder != "" and not _is_safe_relative_path(folder)):
+            errors.append(f"{prefix}.folder must be empty string or a safe relative path")
+
+        if entry.get("role") not in ALLOWED_FILE_ROLES:
+            errors.append(f"{prefix}.role must be one of {ALLOWED_FILE_ROLES}")
+
+        boundary = entry.get("boundary")
+        if boundary is not None and boundary not in ALLOWED_BOUNDARIES:
+            errors.append(f"{prefix}.boundary must be one of {ALLOWED_BOUNDARIES}")
+
+        line_count = entry.get("lineCount")
+        if not _is_strict_int(line_count) or line_count < 1:
+            errors.append(f"{prefix}.lineCount must be an integer >= 1")
+
+        if "imports" in entry and entry["imports"] is not None:
+            imports = entry["imports"]
+            if not isinstance(imports, list):
+                errors.append(f"{prefix}.imports must be an array when present")
+            else:
+                for imp_idx, imp in enumerate(imports):
+                    if not _is_safe_relative_path(imp):
+                        errors.append(f"{prefix}.imports[{imp_idx}] must be a safe relative path")
     return errors
 
 
@@ -227,6 +273,9 @@ def validate_graph(graph: Any) -> list[str]:
         if "async" in edge and edge["async"] is not None and not isinstance(edge["async"], bool):
             errors.append(f"{prefix}.async must be a boolean when present")
 
+    if "files" in graph and graph["files"] is not None:
+        errors.extend(_validate_files(graph["files"]))
+
     return errors
 
 
@@ -243,6 +292,7 @@ def compute_focus_subgraph(graph: dict[str, Any], focus_id: str) -> dict[str, An
             "focusId": focus_id,
             "nodeIds": set(),
             "edgeIds": set(),
+            "edgeHops": {},
             "upstreamIds": set(),
             "downstreamIds": set(),
             "directUpstreamEdges": [],
@@ -264,6 +314,7 @@ def compute_focus_subgraph(graph: dict[str, Any], focus_id: str) -> dict[str, An
 
     downstream_ids: set[str] = set()
     downstream_edges: set[str] = set()
+    edge_hops: dict[str, int] = {}
     ordered_steps: list[dict[str, Any]] = []
     queue: deque[tuple[str, int]] = deque([(focus_id, 0)])
     visited_down: set[str] = {focus_id}
@@ -273,12 +324,15 @@ def compute_focus_subgraph(graph: dict[str, Any], focus_id: str) -> dict[str, An
         curr, hop = queue.popleft()
         for edge in outgoing[curr]:
             downstream_edges.add(edge["id"])
+            next_hop = hop + 1
+            if edge["id"] not in edge_hops or next_hop < edge_hops[edge["id"]]:
+                edge_hops[edge["id"]] = next_hop
             nxt = edge["to"]
             if edge["id"] not in seen_step_edges:
                 seen_step_edges.add(edge["id"])
                 ordered_steps.append(
                     {
-                        "hop": hop + 1,
+                        "hop": next_hop,
                         "edgeId": edge["id"],
                         "from": curr,
                         "to": nxt,
@@ -292,22 +346,25 @@ def compute_focus_subgraph(graph: dict[str, Any], focus_id: str) -> dict[str, An
                 downstream_ids.add(nxt)
             if nxt not in visited_down:
                 visited_down.add(nxt)
-                queue.append((nxt, hop + 1))
+                queue.append((nxt, next_hop))
 
     upstream_ids: set[str] = set()
     upstream_edges: set[str] = set()
-    up_queue: deque[str] = deque([focus_id])
+    up_queue: deque[tuple[str, int]] = deque([(focus_id, 0)])
     visited_up: set[str] = {focus_id}
     while up_queue:
-        curr = up_queue.popleft()
+        curr, hop = up_queue.popleft()
         for edge in incoming[curr]:
             upstream_edges.add(edge["id"])
+            next_hop = hop + 1
+            if edge["id"] not in edge_hops or next_hop < edge_hops[edge["id"]]:
+                edge_hops[edge["id"]] = next_hop
             prev = edge["from"]
             if prev != focus_id:
                 upstream_ids.add(prev)
             if prev not in visited_up:
                 visited_up.add(prev)
-                up_queue.append(prev)
+                up_queue.append((prev, next_hop))
 
     node_ids = {focus_id} | downstream_ids | upstream_ids
     edge_ids = downstream_edges | upstream_edges
@@ -315,10 +372,82 @@ def compute_focus_subgraph(graph: dict[str, Any], focus_id: str) -> dict[str, An
         "focusId": focus_id,
         "nodeIds": node_ids,
         "edgeIds": edge_ids,
+        "edgeHops": edge_hops,
         "upstreamIds": upstream_ids,
         "downstreamIds": downstream_ids,
         "directUpstreamEdges": list(incoming[focus_id]),
         "orderedDownstreamSteps": ordered_steps,
+    }
+
+
+def compute_file_focus_subgraph(graph: dict[str, Any], file_path: str) -> dict[str, Any]:
+    """Compute union focus subgraph and file-level blast radius across a file's code symbols."""
+    nodes = graph.get("nodes", [])
+    node_map = {n["id"]: n for n in nodes}
+    file_nodes = [n for n in nodes if n.get("filePath") == file_path and n.get("plane") != 1]
+    if not file_nodes:
+        file_nodes = [n for n in nodes if n.get("filePath") == file_path]
+    file_node_ids = {n["id"] for n in file_nodes}
+
+    if not file_node_ids:
+        return {
+            "filePath": file_path,
+            "fileNodeIds": set(),
+            "nodeIds": set(),
+            "edgeIds": set(),
+            "edgeHops": {},
+            "upstreamIds": set(),
+            "downstreamIds": set(),
+            "upstreamUiIds": set(),
+            "touchedFiles": 0,
+            "files": [],
+            "isOrphan": False,
+            "severity": "low",
+        }
+
+    node_ids: set[str] = set()
+    edge_ids: set[str] = set()
+    edge_hops: dict[str, int] = {}
+    upstream_ids: set[str] = set()
+    downstream_ids: set[str] = set()
+
+    for fid in file_node_ids:
+        sub = compute_focus_subgraph(graph, fid)
+        node_ids |= sub["nodeIds"]
+        edge_ids |= sub["edgeIds"]
+        upstream_ids |= sub["upstreamIds"]
+        downstream_ids |= sub["downstreamIds"]
+        for eid, hop in sub["edgeHops"].items():
+            if eid not in edge_hops or hop < edge_hops[eid]:
+                edge_hops[eid] = hop
+
+    upstream_ids -= file_node_ids
+    downstream_ids -= file_node_ids
+    upstream_ui_ids = {nid for nid in upstream_ids if nid in node_map and node_map[nid].get("plane") == 1}
+    files = sorted({node_map[nid]["filePath"] for nid in (file_node_ids | downstream_ids) if nid in node_map})
+    touched_files = len(files)
+    is_orphan = len(edge_ids) == 0
+
+    if touched_files >= FAN_OUT_HIGH_FILES:
+        severity = "high"
+    elif touched_files >= FAN_OUT_MODERATE_FILES:
+        severity = "moderate"
+    else:
+        severity = "low"
+
+    return {
+        "filePath": file_path,
+        "fileNodeIds": file_node_ids,
+        "nodeIds": node_ids,
+        "edgeIds": edge_ids,
+        "edgeHops": edge_hops,
+        "upstreamIds": upstream_ids,
+        "downstreamIds": downstream_ids,
+        "upstreamUiIds": upstream_ui_ids,
+        "touchedFiles": touched_files,
+        "files": files,
+        "isOrphan": is_orphan,
+        "severity": severity,
     }
 
 

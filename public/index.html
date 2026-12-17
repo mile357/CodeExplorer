@@ -3,13 +3,13 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>CodeExplorer — 2.5D Codebase Explorer</title>
-  <link rel="stylesheet" href="/css/tokens.css?v=9">
-  <link rel="stylesheet" href="/css/app.css?v=9">
+  <title>CodeExplorer — Living Atlas Codebase Explorer</title>
+  <link rel="stylesheet" href="/css/tokens.css?v=14">
+  <link rel="stylesheet" href="/css/app.css?v=14">
 </head>
 <body>
   <div class="app-viewport" id="app-viewport">
-    <canvas id="explorer-canvas" aria-label="2.5D interactive codebase layers"></canvas>
+    <canvas id="explorer-canvas" aria-label="Living Atlas interactive codebase explorer"></canvas>
 
     <header class="top-hud" aria-label="Explorer controls">
       <div class="hud-brand">
@@ -29,13 +29,19 @@
       </div>
     </header>
 
+    <div class="footprint-pill is-hidden" id="footprint-pill" role="status" aria-live="polite">
+      <span class="footprint-label" id="footprint-label"></span>
+      <span class="footprint-meter" aria-hidden="true"><span class="footprint-fill" id="footprint-fill"></span></span>
+      <button type="button" class="footprint-isolate-btn is-hidden" id="footprint-isolate-btn" aria-pressed="false" title="Hide inactive ghostly files to focus only on this workflow">Isolate</button>
+    </div>
+
     <div class="status-banner is-hidden" id="status-banner" role="alert">
       <span id="status-banner-text"></span>
       <button type="button" class="hud-btn" id="status-retry-btn">Retry</button>
     </div>
 
     <div class="discover-cue" id="discover-cue">
-      <span>Hover UI controls to preview · Drag orbit · Shift-drag pan ·</span>
+      <span>Click UI controls to unfold code · Click any file for blast radius · Drag pan · Scroll zoom ·</span>
       <button type="button" class="cue-hotspot-btn is-hidden" id="cue-hotspot-btn">Inspect hotspot</button>
     </div>
 
@@ -43,25 +49,17 @@
       <div class="legend-item"><span class="legend-line is-solid"></span><span>Sync call / mutation</span></div>
       <div class="legend-item"><span class="legend-line is-dashed"></span><span>Async I/O / API</span></div>
       <div class="legend-item"><span class="legend-line is-dotted"></span><span>Passive read / style</span></div>
-      <div class="legend-item"><span class="legend-box is-orphan"></span><span>Unused / orphan code</span></div>
+      <div class="legend-item"><span class="legend-meridian" aria-hidden="true">┆</span><span>Browser ┆ Network boundary</span></div>
+      <div class="legend-item"><span class="legend-box is-orphan"></span><span>Unused / orphan file</span></div>
       <div class="legend-item"><span class="legend-box is-amber"></span><span>High coupling (6+ files)</span></div>
     </div>
 
-    <footer class="plane-dock" aria-label="Plane visibility and spacing">
-      <div class="view-mode-toggle" role="group" aria-label="3D or 2D Exposé view">
-        <button type="button" class="view-mode-btn is-active" data-view-mode="3d" aria-pressed="true" title="3D stacked layers (R)">3D</button>
-        <button type="button" class="view-mode-btn" data-view-mode="2d" aria-pressed="false" title="2D Exposé grid (E)">2D</button>
-      </div>
+    <footer class="plane-dock" aria-label="Atlas view and trace controls">
+      <button type="button" class="hud-btn dock-toggle" id="expand-files-toggle" aria-pressed="false" title="Expand or collapse all file cards (X)">Expand Files</button>
+      <button type="button" class="hud-btn dock-toggle" id="trace-depth-toggle" aria-pressed="false" title="Toggle Direct (1-2 hops) vs Full transitive trace (D)">Direct</button>
+      <button type="button" class="hud-btn dock-toggle" id="fit-view-btn" title="Fit codebase to screen (R)">Fit</button>
       <div class="dock-divider" aria-hidden="true"></div>
-      <div class="plane-pills" id="plane-pills" role="group" aria-label="Toggle code planes"></div>
-      <div class="dock-divider" aria-hidden="true"></div>
-      <label class="spread-control" id="spread-control" for="z-spread-slider">
-        <span class="spread-label">Spread</span>
-        <input type="range" id="z-spread-slider" min="0.8" max="2.6" step="0.05" value="1.55" aria-label="Plane Z-axis spacing">
-      </label>
-      <div class="dock-divider" aria-hidden="true"></div>
-      <button type="button" class="hud-btn legend-toggle" id="trace-depth-toggle" aria-pressed="false" title="Toggle Direct (1-2 hops) vs Full transitive trace">Direct</button>
-      <button type="button" class="hud-btn legend-toggle" id="legend-toggle" aria-expanded="false" title="Show wire & badge legend">Key</button>
+      <button type="button" class="hud-btn legend-toggle" id="legend-toggle" aria-expanded="false" title="Show wire &amp; badge legend">Key</button>
     </footer>
 
     <aside class="code-inspector is-closed" id="code-inspector" aria-label="Code Inspector" aria-hidden="true">
@@ -92,13 +90,13 @@
       </div>
 
       <section class="inspector-section" aria-label="Execution trace">
-        <h3 class="section-heading">Execution Trace</h3>
+        <h3 class="section-heading" id="inspector-flow-heading">Execution Trace</h3>
         <div class="flow-groups" id="inspector-flow-groups"></div>
       </section>
 
       <section class="inspector-section inspector-code-section" aria-label="Source snippet">
         <div class="code-section-bar">
-          <h3 class="section-heading">Source Snippet</h3>
+          <h3 class="section-heading" id="inspector-code-heading">Source Snippet</h3>
           <span class="line-range-pill" id="inspector-lines"></span>
         </div>
         <div class="code-frame" id="inspector-code"></div>
@@ -140,6 +138,6 @@
     </div>
   </div>
 
-  <script type="module" src="/js/main.js?v=9"></script>
+  <script type="module" src="/js/main.js?v=14"></script>
 </body>
 </html>

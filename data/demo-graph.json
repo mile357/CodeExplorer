@@ -765,5 +765,123 @@
       "order": 2,
       "dataLabel": "render()"
     }
+  ],
+  "files": [
+    {
+      "path": "api/client.js",
+      "folder": "api",
+      "role": "api",
+      "boundary": "mock",
+      "lineCount": 15,
+      "imports": []
+    },
+    {
+      "path": "app.js",
+      "folder": "",
+      "role": "logic",
+      "boundary": "browser",
+      "lineCount": 34,
+      "imports": [
+        "components/nav-bar.js",
+        "components/sync-toolbar.js",
+        "components/task-form.js",
+        "components/task-list.js",
+        "state/note-store.js"
+      ]
+    },
+    {
+      "path": "components/legacy-banner.js",
+      "folder": "components",
+      "role": "component",
+      "boundary": "browser",
+      "lineCount": 7,
+      "imports": []
+    },
+    {
+      "path": "components/nav-bar.js",
+      "folder": "components",
+      "role": "component",
+      "boundary": "browser",
+      "lineCount": 11,
+      "imports": []
+    },
+    {
+      "path": "components/sync-toolbar.js",
+      "folder": "components",
+      "role": "component",
+      "boundary": "browser",
+      "lineCount": 21,
+      "imports": [
+        "api/client.js",
+        "state/audit-log.js",
+        "state/note-store.js",
+        "state/task-store.js"
+      ]
+    },
+    {
+      "path": "components/task-form.js",
+      "folder": "components",
+      "role": "component",
+      "boundary": "browser",
+      "lineCount": 16,
+      "imports": [
+        "state/task-store.js"
+      ]
+    },
+    {
+      "path": "components/task-list.js",
+      "folder": "components",
+      "role": "component",
+      "boundary": "browser",
+      "lineCount": 41,
+      "imports": [
+        "state/task-store.js"
+      ]
+    },
+    {
+      "path": "index.html",
+      "folder": "",
+      "role": "ui",
+      "boundary": "browser",
+      "lineCount": 51,
+      "imports": [
+        "app.js",
+        "styles.css"
+      ]
+    },
+    {
+      "path": "state/audit-log.js",
+      "folder": "state",
+      "role": "logic",
+      "boundary": "browser",
+      "lineCount": 11,
+      "imports": []
+    },
+    {
+      "path": "state/note-store.js",
+      "folder": "state",
+      "role": "logic",
+      "boundary": "browser",
+      "lineCount": 17,
+      "imports": []
+    },
+    {
+      "path": "state/task-store.js",
+      "folder": "state",
+      "role": "logic",
+      "boundary": "browser",
+      "lineCount": 34,
+      "imports": [
+        "api/client.js"
+      ]
+    },
+    {
+      "path": "styles.css",
+      "folder": "",
+      "role": "style",
+      "boundary": "browser",
+      "lineCount": 94,
+      "imports": []
+    }
   ]
 }

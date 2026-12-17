@@ -8,9 +8,11 @@ import unittest
 
 from code_explorer.schema import (
     ALLOWED_EDGE_KINDS,
+    ALLOWED_FILE_ROLES,
     ALLOWED_PLANES,
     PLANE_DEFINITIONS,
     compute_fan_out,
+    compute_file_focus_subgraph,
     compute_focus_subgraph,
     validate_graph,
 )
@@ -257,6 +259,134 @@ class TestSchemaAdversarial(unittest.TestCase):
         self.assertEqual(ALLOWED_PLANES, (1, 2, 3, 4))
         self.assertEqual([p["id"] for p in PLANE_DEFINITIONS], [1, 2, 3, 4])
         self.assertIn("handles", ALLOWED_EDGE_KINDS)
+        self.assertEqual(
+            ALLOWED_FILE_ROLES,
+            ("ui", "component", "style", "logic", "api", "backend", "other"),
+        )
+
+    def test_valid_files_array_and_backward_compat(self) -> None:
+        g = make_valid_graph()
+        g["files"] = [
+            {
+                "path": "app.js",
+                "folder": "",
+                "role": "logic",
+                "boundary": "browser",
+                "lineCount": 25,
+                "imports": ["components/task-form.js"],
+            },
+            {
+                "path": "state/task-store.js",
+                "folder": "state",
+                "role": "logic",
+                "lineCount": 34,
+            },
+        ]
+        self.assertEqual(validate_graph(g), [])
+
+    def test_rejects_invalid_files_entries(self) -> None:
+        g = make_valid_graph()
+        g["files"] = "not-a-list"
+        self.assertTrue(validate_graph(g))
+
+        bad_entries = [
+            "not-an-object",
+            {"path": "../escape.js", "folder": "", "role": "logic", "lineCount": 1},
+            {"path": "/abs.js", "folder": "", "role": "logic", "lineCount": 1},
+            {"path": "a.js", "folder": "../bad", "role": "logic", "lineCount": 1},
+            {"path": "a.js", "folder": "   ", "role": "logic", "lineCount": 1},
+            {"path": "a.js", "folder": "", "role": "database", "lineCount": 1},
+            {"path": "a.js", "folder": "", "role": "logic", "boundary": "cloud", "lineCount": 1},
+            {"path": "a.js", "folder": "", "role": "logic", "lineCount": 0},
+            {"path": "a.js", "folder": "", "role": "logic", "lineCount": True},
+            {"path": "a.js", "folder": "", "role": "logic", "lineCount": 1.5},
+            {"path": "a.js", "folder": "", "role": "logic", "lineCount": 5, "imports": "bad"},
+            {"path": "a.js", "folder": "", "role": "logic", "lineCount": 5, "imports": ["../secret.js"]},
+        ]
+        for entry in bad_entries:
+            bad_g = make_valid_graph()
+            bad_g["files"] = [entry]
+            self.assertTrue(validate_graph(bad_g), f"Expected files entry {entry!r} to be rejected")
+
+        dup_g = make_valid_graph()
+        dup_g["files"] = [
+            {"path": "a.js", "folder": "", "role": "logic", "lineCount": 1},
+            {"path": "a.js", "folder": "", "role": "logic", "lineCount": 2},
+        ]
+        self.assertTrue(any("duplicate file path" in e.lower() for e in validate_graph(dup_g)))
+
+    def test_compute_file_focus_subgraph_semantics(self) -> None:
+        g = make_valid_graph()
+        g["nodes"].extend(
+            [
+                {
+                    "id": "store:tasks",
+                    "plane": 3,
+                    "kind": "store",
+                    "label": "tasks[]",
+                    "filePath": "state/task-store.js",
+                    "lineStart": 1,
+                    "lineEnd": 5,
+                    "codeSnippet": "const tasks = [];",
+                },
+                {
+                    "id": "ui:other",
+                    "plane": 1,
+                    "kind": "button",
+                    "label": "Only P1",
+                    "filePath": "index.html",
+                    "lineStart": 1,
+                    "lineEnd": 2,
+                    "codeSnippet": "<button>Hi</button>",
+                },
+                {
+                    "id": "comp:orphan",
+                    "plane": 2,
+                    "kind": "component",
+                    "label": "Orphan",
+                    "filePath": "components/orphan.js",
+                    "lineStart": 1,
+                    "lineEnd": 2,
+                    "codeSnippet": "export function orphan() {}",
+                },
+            ]
+        )
+        g["edges"].append({"id": "e4", "from": "logic:add", "to": "store:tasks", "kind": "mutates"})
+
+        # Mixed P1 + P2 file: fileNodeIds picks only non-P1 (comp:form), ui:save becomes upstreamUiId
+        comp_sub = compute_file_focus_subgraph(g, "components/task-form.js")
+        self.assertEqual(comp_sub["fileNodeIds"], {"comp:form"})
+        self.assertEqual(comp_sub["upstreamIds"], {"ui:save"})
+        self.assertEqual(comp_sub["upstreamUiIds"], {"ui:save"})
+        self.assertEqual(comp_sub["downstreamIds"], {"logic:add", "store:tasks", "api:tasks"})
+        self.assertEqual(comp_sub["files"], ["api/client.js", "components/task-form.js", "state/task-store.js"])
+        self.assertEqual(comp_sub["touchedFiles"], 3)
+        self.assertFalse(comp_sub["isOrphan"])
+        self.assertEqual(comp_sub["severity"], "low")
+
+        # Multi-symbol file excludes internal fileNodeIds from upstreamIds/downstreamIds
+        store_sub = compute_file_focus_subgraph(g, "state/task-store.js")
+        self.assertEqual(store_sub["fileNodeIds"], {"logic:add", "store:tasks"})
+        self.assertEqual(store_sub["upstreamIds"], {"ui:save", "comp:form"})
+        self.assertEqual(store_sub["upstreamUiIds"], {"ui:save"})
+        self.assertEqual(store_sub["downstreamIds"], {"api:tasks"})
+        self.assertEqual(store_sub["edgeHops"]["e4"], 1)
+
+        # P1-only file falls back to P1 nodes
+        p1_sub = compute_file_focus_subgraph(g, "index.html")
+        self.assertEqual(p1_sub["fileNodeIds"], {"ui:other"})
+        self.assertTrue(p1_sub["isOrphan"])
+
+        # Orphan file
+        orphan_sub = compute_file_focus_subgraph(g, "components/orphan.js")
+        self.assertTrue(orphan_sub["isOrphan"])
+        self.assertEqual(orphan_sub["touchedFiles"], 1)
+
+        # Missing file
+        missing_sub = compute_file_focus_subgraph(g, "missing.js")
+        self.assertEqual(missing_sub["fileNodeIds"], set())
+        self.assertEqual(missing_sub["touchedFiles"], 0)
+        self.assertFalse(missing_sub["isOrphan"])
 
 
 if __name__ == "__main__":

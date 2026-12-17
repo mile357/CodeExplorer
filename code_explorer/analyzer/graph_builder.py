@@ -111,6 +111,7 @@ class _GraphBuilder:
         self.endpoint_key_to_p4: dict[str, str] = {}
         self.route_node_id: str | None = None
         self.views: list[dict[str, str]] = []
+        self.dynamic_view_nodes: dict[tuple[str, str], list[str]] = {}
 
     def add_node(self, node: dict[str, Any]) -> str:
         nid = node["id"]
@@ -243,6 +244,7 @@ class _GraphBuilder:
             },
             "nodes": list(self.nodes.values()),
             "edges": self.edges,
+            "files": self._build_files(),
         }
 
         errors = validate_graph(graph)
@@ -428,46 +430,18 @@ class _GraphBuilder:
         # 2. Synthesize dynamic JS-rendered Plane 1 controls for empty views & dynamic list buttons
         for fp, mod in self.js_modules.items():
             for fn in mod.functions:
-                # Dynamic view renderer matching a view tab (e.g. renderInputTab -> view "input")
-                m_tab = re.match(r"^render([A-Za-z]+)Tab$", fn.name)
+                # Dynamic view renderer matching a view tab (e.g. renderInputTab / renderMetricsTab)
+                m_tab = re.match(r"^render([A-Za-z]+?)(?:Tab|View|Page|Panel)?$", fn.name)
                 if m_tab:
                     vid = m_tab.group(1).lower()
                     if any(v["id"] == vid for v in self.views) and not self.view_to_p1.get(vid):
-                        nid = f"ui:view-{vid}"
-                        is_input = vid in ("input", "editor", "compose", "create")
-                        label = f"{vid.capitalize()} Workspace"
-                        ui_meta = (
-                            {
-                                "widget": "input-action",
-                                "placeholder": f"Dynamic {vid} editor rendered by {fn.name}()...",
-                                "buttonText": "Save Entry" if is_input else "Open",
-                            }
-                            if is_input
-                            else {
-                                "widget": "card-action",
-                                "heading": f"{vid.capitalize()} View",
-                                "body": f"Dynamically rendered by {fn.name}() in {pathlib.Path(fp).name}.",
-                                "buttonText": f"Open {vid.capitalize()}",
-                            }
-                        )
-                        self.add_node(
-                            {
-                                "id": nid,
-                                "plane": 1,
-                                "kind": "form" if is_input else "card",
-                                "label": label,
-                                "view": vid,
-                                "boundary": "browser",
-                                "filePath": fp,
-                                "lineStart": fn.line_start,
-                                "lineEnd": min(fn.line_end, fn.line_start + 14),
-                                "codeSnippet": self.project.snippet(fp, fn.line_start, fn.line_start + 14),
-                                "summary": f"Dynamic '{vid}' view UI rendered by {fn.name}().",
-                                "uiMeta": ui_meta,
-                            }
-                        )
-                        self.view_to_p1.setdefault(vid, []).append(nid)
-                        self.dom_id_to_p1[f"__view_fn_{fn.name}"] = nid
+                        peeked = self._peek_dynamic_view_widgets(fp, fn, vid)
+                        for spec in peeked:
+                            self.add_node(spec)
+                            self.view_to_p1.setdefault(vid, []).append(spec["id"])
+                            self.dynamic_view_nodes.setdefault((fp, fn.name), []).append(spec["id"])
+                        if peeked:
+                            self.dom_id_to_p1[f"__view_fn_{fn.name}"] = peeked[0]["id"]
 
                 # Dynamically created list action buttons (e.g. task-list.js createElement("button"))
                 # Skip generic helper vars inside flyouts/modals when view tabs already exist
@@ -996,10 +970,15 @@ class _GraphBuilder:
             for fn in mod.functions:
                 fn_nid = self.fn_to_node_id.get((fp, fn.name))
 
-                # Dynamic view card -> its render<View>Tab component
-                view_p1 = self.dom_id_to_p1.get(f"__view_fn_{fn.name}")
-                if view_p1 and fn_nid:
-                    self.add_edge(view_p1, fn_nid, "renders")
+                # Dynamic view cards -> their render<View>Tab component
+                dyn_p1_list = self.dynamic_view_nodes.get((fp, fn.name)) or []
+                if not dyn_p1_list:
+                    view_p1 = self.dom_id_to_p1.get(f"__view_fn_{fn.name}")
+                    if view_p1:
+                        dyn_p1_list = [view_p1]
+                for view_p1 in dyn_p1_list:
+                    if fn_nid:
+                        self.add_edge(view_p1, fn_nid, "renders")
 
                 # Track highest-priority binding per P1 node (prefer triggers over handles)
                 best_by_p1: dict[str, tuple[str, str | None, list[str]]] = {}
@@ -1143,6 +1122,283 @@ class _GraphBuilder:
                         fn_id = self.fn_to_node_id.get((fp, fn.name))
                         if fn_id:
                             self.add_edge(nid, fn_id, "triggers")
+
+    def _clean_template_label(self, raw: str) -> str:
+        text = re.sub(r"\$\{[^}]*\}", "", raw or "")
+        text = re.sub(r"<[^>]+>", " ", text)
+        text = re.sub(r"&amp;", "&", text)
+        text = re.sub(r"\s+", " ", text).strip(" ·—-:|")
+        return text[:34]
+
+    def _collect_fn_source_with_helpers(self, fp: str, fn: FunctionInfo) -> str:
+        chunks: list[str] = []
+        lines = self.project.read_text(fp).splitlines()
+        if lines:
+            chunks.append("\n".join(lines[max(0, fn.line_start - 1) : min(len(lines), fn.line_end)]))
+        for tgt_fp, tgt_name in self.links.call_edges.get((fp, fn.name), [])[:3]:
+            tgt_mod = self.js_modules.get(tgt_fp)
+            if not tgt_mod:
+                continue
+            tgt_fn = next((f for f in tgt_mod.functions if f.name == tgt_name), None)
+            if tgt_fn:
+                t_lines = self.project.read_text(tgt_fp).splitlines()
+                chunks.append(
+                    "\n".join(t_lines[max(0, tgt_fn.line_start - 1) : min(len(t_lines), tgt_fn.line_end)])
+                )
+        return "\n".join(chunks)
+
+    def _peek_dynamic_view_widgets(self, fp: str, fn: FunctionInfo, vid: str) -> list[dict[str, Any]]:
+        """Statically peek into JS template literals / DOM creation inside render*Tab()."""
+        src = self._collect_fn_source_with_helpers(fp, fn)
+        base_snippet = self.project.snippet(fp, fn.line_start, fn.line_start + 14)
+        base_end = min(fn.line_end, fn.line_start + 14)
+        fname = pathlib.Path(fp).name
+        widgets: list[dict[str, Any]] = []
+        seen_labels: set[str] = set()
+
+        def add_widget(
+            suffix: str, kind: str, label: str, summary: str, ui_meta: dict[str, Any]
+        ) -> None:
+            key = label.lower()
+            if not label or key in seen_labels or len(widgets) >= 4:
+                return
+            seen_labels.add(key)
+            widgets.append(
+                {
+                    "id": f"ui:view-{vid}-{suffix}",
+                    "plane": 1,
+                    "kind": kind,
+                    "label": label,
+                    "view": vid,
+                    "boundary": "browser",
+                    "filePath": fp,
+                    "lineStart": fn.line_start,
+                    "lineEnd": base_end,
+                    "codeSnippet": base_snippet,
+                    "summary": summary,
+                    "uiMeta": ui_meta,
+                }
+            )
+
+        # 1. Inputs / textareas / forms
+        m_input = re.search(
+            r"<(?:input|textarea)\b[^>]*placeholder\s*=\s*['\"]([^'\"]{2,60})['\"]",
+            src,
+            re.IGNORECASE,
+        )
+        m_btn_matches = [
+            self._clean_template_label(m.group(1))
+            for m in re.finditer(r"<button\b[^>]*>(.*?)</button>", src, re.IGNORECASE | re.S)
+        ]
+        btn_labels = [b for b in m_btn_matches if len(b) >= 2 and re.search(r"[A-Za-z]", b)]
+        if m_input or vid in ("input", "editor", "compose", "create"):
+            placeholder = (
+                self._clean_template_label(m_input.group(1))
+                if m_input
+                else f"Write in {vid} ({fn.name})..."
+            )
+            btn_text = btn_labels.pop(0) if btn_labels else ("Save Entry" if vid in ("input", "editor", "compose") else "Submit")
+            add_widget(
+                "input",
+                "form",
+                f"{vid.capitalize()} Input",
+                f"Dynamic input control detected in {fn.name}() ({fname}).",
+                {"widget": "input-action", "placeholder": placeholder[:48], "buttonText": btn_text[:24]},
+            )
+
+        # 2. Headings + chart / canvas / SVG / metric sections
+        has_chart = bool(re.search(r"<(?:canvas|svg)\b|\bchart\b|\bsparkline\b|\btrend\b|\bmetric", src, re.IGNORECASE))
+        headings = [
+            self._clean_template_label(m.group(1))
+            for m in re.finditer(r"<h[1-4]\b[^>]*>(.*?)</h[1-4]>", src, re.IGNORECASE | re.S)
+        ]
+        headings = [h for h in headings if len(h) >= 2 and re.search(r"[A-Za-z]", h)]
+        for idx, heading in enumerate(headings[:2]):
+            is_chart_card = has_chart and (
+                idx == 0 or bool(re.search(r"metric|chart|trend|mood|streak|score|stat|insight|graph|summary", heading, re.IGNORECASE))
+            )
+            add_widget(
+                f"card-{idx + 1}",
+                "status",
+                heading,
+                f"Static template preview of '{heading}' rendered by {fn.name}() in {fname}.",
+                {
+                    "widget": "chart-card" if is_chart_card else "status-card",
+                    "heading": heading,
+                    "body": f"Rendered by {fn.name}() · {fname}",
+                },
+            )
+        if not headings and has_chart:
+            add_widget(
+                "chart",
+                "status",
+                f"{vid.capitalize()} Charts",
+                f"Dynamic chart/canvas surface detected inside {fn.name}() ({fname}).",
+                {
+                    "widget": "chart-card",
+                    "heading": f"{vid.capitalize()} Analytics",
+                    "body": f"Canvas / SVG visualization in {fn.name}()",
+                },
+            )
+
+        # 3. Remaining buttons / selects
+        for idx, b_lbl in enumerate(btn_labels[:3]):
+            add_widget(
+                f"btn-{idx + 1}",
+                "button",
+                b_lbl,
+                f"Dynamic button '{b_lbl}' detected in {fn.name}() ({fname}).",
+                {"widget": "button", "buttonText": b_lbl},
+            )
+        if len(widgets) < 4 and re.search(r"<select\b", src, re.IGNORECASE):
+            add_widget(
+                "filter",
+                "button",
+                "Filter / Range",
+                f"Dynamic <select> filter control detected in {fn.name}() ({fname}).",
+                {"widget": "button", "buttonText": "Filter ▾"},
+            )
+
+        # 4. Graceful fallback if nothing recognizable was found in template literals
+        if not widgets:
+            add_widget(
+                "main",
+                "card",
+                f"{vid.capitalize()} Workspace",
+                f"Dynamic '{vid}' view UI rendered by {fn.name}() in {fname}.",
+                {
+                    "widget": "card-action",
+                    "heading": f"{vid.capitalize()} View",
+                    "body": f"Dynamically rendered by {fn.name}() in {fname}.",
+                    "buttonText": f"Inspect {vid.capitalize()}",
+                },
+            )
+        return widgets
+
+    def _build_files(self) -> list[dict[str, Any]]:
+        nodes_by_file: dict[str, list[dict[str, Any]]] = {}
+        file_paths: set[str] = set(self.project.file_texts.keys())
+        for node in self.nodes.values():
+            fp = node["filePath"]
+            nodes_by_file.setdefault(fp, []).append(node)
+            if fp in self.project.file_texts:
+                file_paths.add(fp)
+
+        for css_set in self.links.css_imports.values():
+            for css_fp in css_set:
+                if css_fp in self.project.file_texts:
+                    file_paths.add(css_fp)
+        for tgt_fp, _ in self.links.import_targets.values():
+            if tgt_fp in self.project.file_texts:
+                file_paths.add(tgt_fp)
+        if self.html:
+            for ref in (*self.html.stylesheets, *self.html.scripts):
+                resolved = self._resolve_html_asset(self.html.file_path, ref)
+                if resolved and resolved in self.project.file_texts:
+                    file_paths.add(resolved)
+        for fp, mod in self.js_modules.items():
+            for imp in mod.imports:
+                resolved = resolve_web_asset(self.project, fp, imp.specifier)
+                if resolved and resolved in self.project.file_texts:
+                    file_paths.add(resolved)
+
+        entries: list[dict[str, Any]] = []
+        for fp in sorted(file_paths):
+            file_nodes = nodes_by_file.get(fp, [])
+            parent = pathlib.PurePosixPath(fp).parent.as_posix()
+            folder = "" if parent == "." else parent
+            role = self._infer_file_role(fp, file_nodes)
+            boundary = self._infer_file_boundary(fp, role, file_nodes)
+            line_count = max(1, len(self.project.read_text(fp).splitlines()))
+            entries.append(
+                {
+                    "path": fp,
+                    "folder": folder,
+                    "role": role,
+                    "boundary": boundary,
+                    "lineCount": line_count,
+                    "imports": self._collect_file_imports(fp),
+                }
+            )
+        return entries
+
+    def _infer_file_role(self, fp: str, file_nodes: list[dict[str, Any]]) -> str:
+        fp_low = f"/{fp.lower()}"
+        stem = pathlib.PurePosixPath(fp).stem.lower()
+        if fp in self.css_map or fp.endswith(".css"):
+            return "style"
+        if (
+            fp in self.project.backend_py_files
+            or (fp in self.js_modules and self.js_modules[fp].express_routes)
+            or any(seg in fp_low for seg in ("/server/", "/routes/", "/backend/"))
+        ):
+            return "backend"
+        if fp in self.project.html_files or fp.endswith((".html", ".htm")) or (
+            file_nodes and all(n["plane"] == 1 for n in file_nodes)
+        ):
+            return "ui"
+        if "/api/" in fp_low or stem in ("api", "client") or (
+            file_nodes and all(n["plane"] == 4 and n["kind"] == "endpoint" for n in file_nodes)
+        ):
+            return "api"
+        if "/state/" in fp_low or "/store/" in fp_low or any(n["kind"] == "route" for n in file_nodes):
+            return "logic"
+        if (
+            "/components/" in fp_low
+            or "/views/" in fp_low
+            or "/pages/" in fp_low
+            or any(n["plane"] == 2 and n["kind"] == "component" for n in file_nodes)
+        ):
+            return "component"
+        if any(n["plane"] == 3 for n in file_nodes) or fp in self.js_modules:
+            return "logic"
+        return "other"
+
+    def _infer_file_boundary(
+        self, fp: str, role: str, file_nodes: list[dict[str, Any]]
+    ) -> str:
+        if role == "backend":
+            return "network"
+        node_boundaries = {n.get("boundary") for n in file_nodes if n.get("boundary")}
+        for candidate in ("network", "mock", "storage", "browser"):
+            if candidate in node_boundaries:
+                return candidate
+        if role == "api":
+            mod = self.js_modules.get(fp)
+            if mod:
+                calls = [c for fn in mod.functions for c in fn.api_calls]
+                if calls and all(c.is_mock for c in calls):
+                    return "mock"
+            return "network"
+        return "browser"
+
+    def _resolve_html_asset(self, fp: str, ref: str) -> str | None:
+        resolved = resolve_web_asset(self.project, fp, ref)
+        if resolved:
+            return resolved
+        if ref and not ref.startswith((".", "/", "http://", "https://", "//", "data:", "mailto:")):
+            return resolve_web_asset(self.project, fp, f"./{ref}")
+        return None
+
+    def _collect_file_imports(self, fp: str) -> list[str]:
+        imports: set[str] = set()
+        if self.html and self.html.file_path == fp:
+            for ref in (*self.html.stylesheets, *self.html.scripts):
+                resolved = self._resolve_html_asset(fp, ref)
+                if resolved and resolved != fp and resolved in self.project.file_texts:
+                    imports.add(resolved)
+        for css_fp in self.links.css_imports.get(fp, ()):
+            if css_fp != fp and css_fp in self.project.file_texts:
+                imports.add(css_fp)
+        for (src_fp, _), (tgt_fp, _) in self.links.import_targets.items():
+            if src_fp == fp and tgt_fp != fp and tgt_fp in self.project.file_texts:
+                imports.add(tgt_fp)
+        if fp in self.js_modules:
+            for imp in self.js_modules[fp].imports:
+                resolved = resolve_web_asset(self.project, fp, imp.specifier)
+                if resolved and resolved != fp and resolved in self.project.file_texts:
+                    imports.add(resolved)
+        return sorted(imports)
 
     def _resolve_handler_node(self, from_fp: str, callee_name: str) -> str | None:
         direct = self.fn_to_node_id.get((from_fp, callee_name))

@@ -6,7 +6,7 @@ import json
 import pathlib
 import unittest
 
-from code_explorer.schema import compute_fan_out, validate_graph
+from code_explorer.schema import compute_fan_out, compute_file_focus_subgraph, validate_graph
 
 PROJECT_ROOT = pathlib.Path(__file__).resolve().parent.parent
 GRAPH_PATH = PROJECT_ROOT / "data" / "demo-graph.json"
@@ -59,6 +59,37 @@ class TestFixtureParity(unittest.TestCase):
             referenced.add(edge["to"])
         orphans = [n["id"] for n in self.graph["nodes"] if n["id"] not in referenced]
         self.assertIn("comp:legacy-banner", orphans)
+
+    def test_demo_graph_files_match_real_sources_and_file_focus(self) -> None:
+        files = self.graph.get("files")
+        self.assertIsInstance(files, list)
+        files_by_path = {f["path"]: f for f in files}  # type: ignore[union-attr]
+        node_files = {n["filePath"] for n in self.graph["nodes"]}
+        self.assertTrue(node_files.issubset(files_by_path.keys()))
+
+        for fp, entry in files_by_path.items():
+            src_path = (DEMO_ROOT / fp).resolve()
+            self.assertTrue(src_path.is_file(), f"Missing file in demo-app: {fp}")
+            lines = src_path.read_text(encoding="utf-8").splitlines()
+            self.assertEqual(entry["lineCount"], len(lines), f"lineCount drift on {fp}")
+            expected_folder = "" if "/" not in fp else fp.rsplit("/", 1)[0]
+            self.assertEqual(entry["folder"], expected_folder)
+            for imp in entry.get("imports", []):
+                self.assertIn(imp, files_by_path)
+
+        store_focus = compute_file_focus_subgraph(self.graph, "state/task-store.js")
+        self.assertEqual(len(store_focus["fileNodeIds"]), 5)
+        self.assertEqual(
+            store_focus["upstreamUiIds"],
+            {"ui:task-form", "ui:task-toggle", "ui:task-delete", "ui:sync-export"},
+        )
+
+        sync_focus = compute_file_focus_subgraph(self.graph, "components/sync-toolbar.js")
+        self.assertEqual(sync_focus["severity"], "high")
+        self.assertGreaterEqual(sync_focus["touchedFiles"], 6)
+
+        legacy_focus = compute_file_focus_subgraph(self.graph, "components/legacy-banner.js")
+        self.assertTrue(legacy_focus["isOrphan"])
 
 
 if __name__ == "__main__":

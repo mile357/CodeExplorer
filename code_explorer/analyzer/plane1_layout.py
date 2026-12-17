@@ -91,7 +91,7 @@ def _layout_single_view(nodes: list[dict[str, Any]], *, start_y: int = 192) -> N
     cards = [
         n
         for n in nodes
-        if n.get("uiMeta", {}).get("widget") in ("card-action", "status-card")
+        if n.get("uiMeta", {}).get("widget") in ("card-action", "status-card", "chart-card")
     ]
     buttons = [n for n in nodes if n not in forms and n not in cards]
 

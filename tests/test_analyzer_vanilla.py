@@ -6,6 +6,7 @@ import json
 import pathlib
 import subprocess
 import sys
+import tempfile
 import unittest
 
 from code_explorer.analyzer import analyze_directory
@@ -67,6 +68,22 @@ class TestVanillaAnalyzer(unittest.TestCase):
         self.assertGreaterEqual(len(p3_stores), 3)
         self.assertGreaterEqual(len(p4_endpoints), 4)
 
+        # Emitted files[] metadata matches real files and resolved imports
+        files_by_path = {f["path"]: f for f in graph.get("files", [])}
+        self.assertIn("index.html", files_by_path)
+        self.assertIn("app.js", files_by_path)
+        self.assertIn("state/task-store.js", files_by_path)
+        self.assertIn("api/client.js", files_by_path)
+        self.assertEqual(files_by_path["app.js"]["folder"], "")
+        self.assertEqual(files_by_path["app.js"]["role"], "logic")
+        self.assertEqual(files_by_path["api/client.js"]["role"], "api")
+        self.assertIn("api/client.js", files_by_path["state/task-store.js"]["imports"])
+        self.assertIn("styles.css", files_by_path["index.html"]["imports"])
+        self.assertIn("app.js", files_by_path["index.html"]["imports"])
+        for fp, entry in files_by_path.items():
+            real_lines = (DEMO_APP_DIR / fp).read_text(encoding="utf-8").splitlines()
+            self.assertEqual(entry["lineCount"], len(real_lines))
+
     def test_cli_analyze_stdout_emits_valid_json(self) -> None:
         res = subprocess.run(
             [sys.executable, "-m", "code_explorer", "analyze", str(DEMO_APP_DIR), "--stdout"],
@@ -79,6 +96,49 @@ class TestVanillaAnalyzer(unittest.TestCase):
         payload = json.loads(res.stdout)
         self.assertEqual(validate_graph(payload), [])
         self.assertGreater(len(payload["nodes"]), 15)
+
+    def test_dynamic_tab_template_peek_and_complete_repo_file_inventory(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            (root / "index.html").write_text(
+                """<!DOCTYPE html><html><head><title>MetricsApp</title></head><body>
+                <nav><button data-tab="input">Input</button><button data-tab="metrics">Metrics</button></nav>
+                <main id="stage"></main>
+                <script type="module" src="app.js"></script>
+                </body></html>""",
+                encoding="utf-8",
+            )
+            (root / "app.js").write_text(
+                """export function renderMetricsTab(el) {
+  el.innerHTML = `<div class="metrics">
+    <h2>Mood Trend</h2>
+    <canvas id="moodChart"></canvas>
+    <select id="range"><option>30d</option></select>
+    <button id="exportMetrics">Export CSV</button>
+  </div>`;
+}
+export function renderInputTab(el) {
+  el.innerHTML = `<form><textarea placeholder="How was today?"></textarea><button>Save Entry</button></form>`;
+}
+""",
+                encoding="utf-8",
+            )
+            (root / "utils").mkdir()
+            (root / "utils" / "format.js").write_text("export const fmt = (v) => String(v);\n", encoding="utf-8")
+
+            graph, _ = analyze_directory(root, project_name="MetricsApp")
+            self.assertEqual(validate_graph(graph), [])
+
+            # Dynamic Metrics tab peeked chart card + button + select filter
+            metrics_nodes = [n for n in graph["nodes"] if n["plane"] == 1 and n.get("view") == "metrics"]
+            widgets = [n.get("uiMeta", {}).get("widget") for n in metrics_nodes]
+            self.assertIn("chart-card", widgets)
+            self.assertTrue(any(n["label"] == "Mood Trend" for n in metrics_nodes))
+            self.assertTrue(any(n["label"] == "Export CSV" for n in metrics_nodes))
+
+            # Untraced supporting file still included in files[] inventory for ghostly outline
+            file_paths = {f["path"] for f in graph.get("files", [])}
+            self.assertIn("utils/format.js", file_paths)
 
 
 if __name__ == "__main__":

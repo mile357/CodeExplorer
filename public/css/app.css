@@ -139,6 +139,7 @@ body {
 
 .file-trigger,
 .copy-trace-btn,
+.dock-toggle,
 .legend-toggle {
   border-color: var(--border-subtle);
 }
@@ -160,6 +161,81 @@ body {
 .ask-llm-btn:hover {
   background: var(--surface-elevated);
   color: var(--text-primary);
+}
+
+/* Workflow Footprint Coverage Pill */
+.footprint-pill {
+  position: fixed;
+  top: 72px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 18;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 13px;
+  border-radius: var(--radius-pill);
+  background: var(--surface-hud);
+  border: 1px solid var(--border-strong);
+  box-shadow: var(--shadow-hud);
+  font-family: var(--font-mono);
+  font-size: 0.74rem;
+  font-weight: 700;
+  color: var(--text-primary);
+  pointer-events: auto;
+}
+
+.footprint-isolate-btn {
+  min-height: 26px;
+  padding: 2px 10px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border-strong);
+  background: var(--surface-card);
+  color: var(--text-secondary);
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 140ms ease, color 140ms ease, border-color 140ms ease;
+}
+
+.footprint-isolate-btn:hover {
+  background: var(--surface-elevated);
+  color: var(--text-primary);
+}
+
+.footprint-isolate-btn.is-active {
+  border-color: var(--plane-1);
+  background: var(--surface-elevated);
+  color: var(--plane-1);
+}
+
+.footprint-pill.is-high {
+  border-color: var(--warn-amber-border);
+  background: var(--warn-amber-bg);
+  color: var(--warn-amber);
+}
+
+.footprint-meter {
+  width: 72px;
+  height: 6px;
+  border-radius: var(--radius-pill);
+  background: var(--surface-card);
+  border: 1px solid var(--border-subtle);
+  overflow: hidden;
+}
+
+.footprint-fill {
+  display: block;
+  height: 100%;
+  width: 0%;
+  border-radius: var(--radius-pill);
+  background: var(--plane-1);
+  transition: width 180ms ease;
+}
+
+.footprint-pill.is-high .footprint-fill {
+  background: var(--warn-amber);
 }
 
 /* Status / Error Banner */
@@ -275,6 +351,19 @@ body {
   background: var(--warn-amber-bg);
 }
 
+.legend-meridian {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 16px;
+  font-family: var(--font-mono);
+  font-weight: 700;
+  color: var(--plane-4);
+  border-left: 1.5px dashed var(--plane-4);
+  padding-left: 2px;
+}
+
 /* Floating Bottom Plane Dock */
 .plane-dock {
   position: fixed;
@@ -303,9 +392,9 @@ body {
 }
 
 .view-mode-btn {
-  min-width: 40px;
-  min-height: 36px;
-  padding: 0 10px;
+  min-width: 56px;
+  min-height: 40px;
+  padding: 0 12px;
   border-radius: 6px;
   border: 1px solid transparent;
   background: transparent;
@@ -332,42 +421,6 @@ body {
   outline-offset: 2px;
 }
 
-.spread-control.is-dimmed {
-  opacity: 0.4;
-}
-
-.plane-pills {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.plane-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  min-height: 40px;
-  padding: 0 12px;
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--border-subtle);
-  background: var(--surface-card);
-  color: var(--text-primary);
-  font-size: 0.82rem;
-  font-weight: 600;
-  cursor: pointer;
-  transition: opacity 140ms ease, border-color 140ms ease, background 140ms ease;
-}
-
-.plane-pill:focus-visible {
-  outline: 2px solid var(--plane-1);
-  outline-offset: 2px;
-}
-
-.plane-pill.is-off {
-  opacity: 0.45;
-  background: transparent;
-}
-
 .plane-dot {
   width: 8px;
   height: 8px;
@@ -380,31 +433,10 @@ body {
 .plane-dot[data-plane="3"] { background: var(--plane-3); }
 .plane-dot[data-plane="4"] { background: var(--plane-4); }
 
-.plane-code {
-  font-family: var(--font-mono);
-  font-size: 0.75rem;
-  color: var(--text-muted);
-}
-
 .dock-divider {
   width: 1px;
   height: 24px;
   background: var(--border-subtle);
-}
-
-.spread-control {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  color: var(--text-secondary);
-  font-size: 0.8rem;
-  font-weight: 600;
-}
-
-.spread-control input[type="range"] {
-  width: 96px;
-  accent-color: var(--plane-1);
-  cursor: pointer;
 }
 
 /* Screen-Aligned Code Inspector Drawer */
@@ -644,6 +676,14 @@ body {
 .verb-tag[data-kind="mutates"] { color: var(--warn-amber); }
 .verb-tag[data-kind="reads"],
 .verb-tag[data-kind="styles"] { color: var(--plane-3); }
+.verb-tag[data-kind="symbol"] { color: var(--plane-2); }
+.verb-tag[data-kind="import"] { color: var(--text-secondary); }
+
+.import-pill-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
 
 .flow-chip-meta {
   font-family: var(--font-mono);

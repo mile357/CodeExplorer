@@ -138,6 +138,18 @@ class TestReactTsxAnalyzer(unittest.TestCase):
                 f"Expected server/api.js endpoint in {p4_endpoints}",
             )
 
+            # Emitted files[] metadata for React + CSS + Express backend
+            files_by_path = {f["path"]: f for f in graph.get("files", [])}
+            self.assertEqual(files_by_path["src/App.tsx"]["role"], "component")
+            self.assertEqual(files_by_path["src/App.tsx"]["folder"], "src")
+            self.assertEqual(files_by_path["src/styles.css"]["role"], "style")
+            self.assertEqual(files_by_path["server/api.js"]["role"], "backend")
+            self.assertEqual(files_by_path["server/api.js"]["boundary"], "network")
+            self.assertEqual(
+                sorted(files_by_path["src/App.tsx"]["imports"]),
+                ["src/components/NavBar.tsx", "src/components/TaskForm.tsx", "src/styles.css"],
+            )
+
 
 if __name__ == "__main__":
     unittest.main()
