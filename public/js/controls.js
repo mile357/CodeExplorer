@@ -8,6 +8,7 @@ import { clampCameraTarget, pickAtScreen, setCameraPreset } from "./camera.js";
 export function bindViewportControls({
   canvas,
   getState,
+  isModalOpen,
   onSelectHit,
   onHoverNode,
   onCameraChange,
@@ -115,6 +116,7 @@ export function bindViewportControls({
   );
 
   window.addEventListener("keydown", (event) => {
+    if (isModalOpen?.()) return;
     const tag = event.target?.tagName;
     if (tag === "INPUT" || tag === "TEXTAREA") return;
 
@@ -126,7 +128,7 @@ export function bindViewportControls({
       onSelectPreset("isometric");
     } else if (event.key === "e" || event.key === "E") {
       const state = getState();
-      setCameraPreset(state.camera, "expose");
+      setCameraPreset(state.camera, "expose", state.viewportW, state.viewportH, Boolean(state.selectedId));
       onSelectPreset("expose");
     } else if (["1", "2", "3", "4"].includes(event.key)) {
       onTogglePlane(Number(event.key));

@@ -16,6 +16,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
 
 from code_explorer import __version__
+from code_explorer.analyzer import FetchError, analyze_source
 from code_explorer.schema import summarize_graph, validate_graph
 
 STRICT_CSP = (
@@ -53,6 +54,7 @@ class CodeExplorerServer(ThreadingHTTPServer):
         server_address: tuple[str, int],
         project_root: pathlib.Path,
         graph_path: pathlib.Path | None = None,
+        initial_graph: dict[str, Any] | None = None,
     ) -> None:
         self.project_root = project_root.resolve()
         self.public_dir = (self.project_root / "public").resolve()
@@ -62,6 +64,7 @@ class CodeExplorerServer(ThreadingHTTPServer):
             if graph_path is not None
             else (self.project_root / "data" / "demo-graph.json").resolve()
         )
+        self.initial_graph = initial_graph
         super().__init__(server_address, CodeExplorerHandler)
 
 
@@ -189,6 +192,9 @@ class CodeExplorerHandler(BaseHTTPRequestHandler):
         self._serve_file(target)
 
     def _handle_get_graph(self) -> None:
+        if self.server.initial_graph is not None:
+            self._send_json(HTTPStatus.OK, self.server.initial_graph)
+            return
         graph_path = self.server.graph_path
         if not graph_path.is_file():
             self._send_json(HTTPStatus.NOT_FOUND, {"error": "Configured graph file not found"})
@@ -212,15 +218,10 @@ class CodeExplorerHandler(BaseHTTPRequestHandler):
 
         self._send_json(HTTPStatus.OK, payload)
 
-    def do_POST(self) -> None:
-        parsed = urllib.parse.urlsplit(self.path)
-        if parsed.path != "/api/validate":
-            self._send_json(HTTPStatus.NOT_FOUND, {"error": "API endpoint not found"})
-            return
-
+    def _read_json_body(self) -> dict[str, Any] | None:
         if not self._origin_is_allowed():
             self._send_json(HTTPStatus.FORBIDDEN, {"error": "Cross-origin or null origin rejected"})
-            return
+            return None
 
         ctype = (self.headers.get("Content-Type") or "").split(";", 1)[0].strip().lower()
         if ctype != "application/json":
@@ -228,29 +229,109 @@ class CodeExplorerHandler(BaseHTTPRequestHandler):
                 HTTPStatus.UNSUPPORTED_MEDIA_TYPE,
                 {"error": "Content-Type must be application/json"},
             )
-            return
+            return None
 
         try:
             length = int(self.headers.get("Content-Length") or "0")
         except ValueError:
             self._send_json(HTTPStatus.BAD_REQUEST, {"error": "Invalid Content-Length"})
-            return
+            return None
 
         if length <= 0:
             self._send_json(HTTPStatus.BAD_REQUEST, {"error": "Empty request body"})
-            return
+            return None
         if length > MAX_JSON_BODY_BYTES:
             self._send_json(
                 HTTPStatus.REQUEST_ENTITY_TOO_LARGE,
                 {"error": "Graph payload exceeds 2 MiB limit"},
             )
-            return
+            return None
 
         raw = self.rfile.read(length)
         try:
             payload = json.loads(raw.decode("utf-8"))
         except (UnicodeDecodeError, json.JSONDecodeError):
             self._send_json(HTTPStatus.BAD_REQUEST, {"error": "Malformed JSON payload"})
+            return None
+        if not isinstance(payload, dict):
+            self._send_json(HTTPStatus.BAD_REQUEST, {"error": "JSON body must be an object"})
+            return None
+        return payload
+
+    def _handle_post_analyze(self, payload: dict[str, Any]) -> None:
+        source = payload.get("source")
+        ref = payload.get("ref")
+        if not isinstance(source, str) or not source.strip():
+            self._send_json(
+                HTTPStatus.BAD_REQUEST,
+                {"ok": False, "error": "Field 'source' must be a non-empty GitHub URL or folder path"},
+            )
+            return
+        if ref is not None and not isinstance(ref, str):
+            self._send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": "Field 'ref' must be a string"})
+            return
+
+        cleaned = source.strip()
+        if cleaned.lower() == "demo":
+            demo_graph_path = (self.server.project_root / "data" / "demo-graph.json").resolve()
+            try:
+                graph = json.loads(demo_graph_path.read_text(encoding="utf-8"))
+            except (OSError, json.JSONDecodeError):
+                self._send_json(
+                    HTTPStatus.INTERNAL_SERVER_ERROR,
+                    {"ok": False, "error": "Bundled demo graph could not be loaded"},
+                )
+                return
+            self._send_json(
+                HTTPStatus.OK,
+                {
+                    "ok": True,
+                    "graph": graph,
+                    "summary": summarize_graph(graph),
+                    "meta": {
+                        "sourceType": "demo",
+                        "source": "PulseDeck (demo-app)",
+                        "nodeCount": len(graph.get("nodes", [])),
+                        "edgeCount": len(graph.get("edges", [])),
+                    },
+                },
+            )
+            return
+
+        try:
+            graph, meta = analyze_source(cleaned, ref=ref)
+        except (FetchError, ValueError) as exc:
+            self._send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": str(exc)})
+            return
+        except Exception:
+            self._send_json(
+                HTTPStatus.INTERNAL_SERVER_ERROR,
+                {"ok": False, "error": "Unexpected error while analyzing repository"},
+            )
+            return
+
+        self._send_json(
+            HTTPStatus.OK,
+            {
+                "ok": True,
+                "graph": graph,
+                "summary": summarize_graph(graph),
+                "meta": meta,
+            },
+        )
+
+    def do_POST(self) -> None:
+        parsed = urllib.parse.urlsplit(self.path)
+        if parsed.path not in ("/api/validate", "/api/analyze"):
+            self._send_json(HTTPStatus.NOT_FOUND, {"error": "API endpoint not found"})
+            return
+
+        payload = self._read_json_body()
+        if payload is None:
+            return
+
+        if parsed.path == "/api/analyze":
+            self._handle_post_analyze(payload)
             return
 
         errors = validate_graph(payload)
@@ -272,9 +353,15 @@ def create_server(
     port: int = 4173,
     project_root: pathlib.Path | None = None,
     graph_path: pathlib.Path | None = None,
+    initial_graph: dict[str, Any] | None = None,
     quiet: bool = False,
 ) -> CodeExplorerServer:
     root = project_root if project_root is not None else pathlib.Path(__file__).resolve().parent.parent
-    srv = CodeExplorerServer((host, port), project_root=root, graph_path=graph_path)
+    srv = CodeExplorerServer(
+        (host, port),
+        project_root=root,
+        graph_path=graph_path,
+        initial_graph=initial_graph,
+    )
     srv.quiet = quiet  # type: ignore[attr-defined]
     return srv

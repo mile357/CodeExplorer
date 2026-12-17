@@ -15,7 +15,7 @@
   - Standard headers: `X-Content-Type-Options: nosniff`, `X-Frame-Options: SAMEORIGIN`, `Referrer-Policy: strict-origin-when-cross-origin`.
   - `Cache-Control: no-store` on all `/api/*` responses paired with client `fetch(..., { cache: "no-store" })`.
   - Path containment via `Path.resolve()` + `relative_to` on all static file serving (preventing directory traversal).
-  - Static asset version parity: `?v=3` matching across `public/index.html` and `examples/demo-app/index.html`.
+  - Static asset version parity: `?v=9` matching across `public/index.html` and `examples/demo-app/index.html`.
 - **Visual System ("Clean Cyberpunk" — Dark-First)**:
   - One cohesive visual system with Dark default (`[data-theme="dark"]`) and clean Light mode (`[data-theme="light"]`).
   - Every foreground text token against every surface token MUST meet WCAG AA `>= 4.5:1` contrast (enforced automatically by `tests/test_ui_contracts.py`).
@@ -113,6 +113,7 @@ All `/api/*` endpoints return `application/json; charset=utf-8` with `Cache-Cont
 - `GET /api/health` → `200 {"ok": true, "app": "CodeExplorer", "version": "0.2.0"}`
 - `GET /api/graph` → `200` validated `CodeExplorerGraph` JSON (defaulting to `data/demo-graph.json`)
 - `POST /api/validate` → accepts `Content-Type: application/json` (same-origin / loopback `Origin` check, rejecting `Origin: null`), validates a graph payload against the canonical schema, returns `200 {"ok": true, "summary": {...}}` or `400 {"ok": false, "errors": [...]}`
+- `POST /api/analyze` → accepts `Content-Type: application/json` (same-origin / loopback `Origin` check) with `{"source": "https://github.com/<owner>/<repo>" | "<owner>/<repo>" | "<local_dir>" | "demo", "ref": "<optional>"}`. Strictly allowlists `https://github.com/<owner>/<repo>` downloaded via `https://codeload.github.com/...` (25 MiB archive / 45 MiB extracted / 2,500 file caps + zip-slip & symlink defense). Returns `200 {"ok": true, "graph": {...}, "summary": {...}, "meta": {...}}` or `400 {"ok": false, "error": "..."}`
 - `GET /` → serves `public/index.html` (CodeExplorer 2.5D Viewer)
 - `GET /demo/` → serves `examples/demo-app/index.html` (live runnable Task & Notes Demo App)
 
@@ -128,9 +129,10 @@ No module reaches into another module's private DOM or internal state:
 - `renderer.js`: Clean Cyberpunk 2.5D scene renderer (backdrop, Planes 2–4 with filename plates, `store` markers, dashed `UNUSED` orphans, and Plane 4 trust-boundary divider).
 - `wires.js`: Focused & full-subgraph hover 3D cubic Bézier renderer with stroke grammar (`solid` / `dashed` / `dotted`) and photon pulses.
 - `syntax.js`: Pure token scanner + XSS-safe DOM builder (`createHighlightedCodeElement`). Zero `innerHTML`.
-- `inspector.js`: Screen-aligned Code Inspector drawer with plain-English coupling/blast-radius summary, boundary/persistence line, ordered Execution Trace, and "Copy Trace" button.
-- `hud.js`: Top HUD presets, theme toggle, JSON file loader, Plane Dock toggles, spread slider, clickable hotspot cue, and toggleable Legend popover.
-- `controls.js`: Canvas pointer orbit/pan/click/hover, wheel zoom, and keyboard shortcuts (`1–4`, `R`, `Esc`).
+- `inspector.js`: Screen-aligned Code Inspector drawer with plain-English coupling/blast-radius summary, boundary/persistence line, ordered Execution Trace, "Ask about this" LLM learning prompt copy button, and "Copy Trace" button.
+- `hud.js`: Top HUD brand/actions, Analyze Repo trigger, theme toggle, JSON file loader, bottom Plane Dock (`3D`/`2D` Exposé toggle, plane toggles, spread slider, `Direct` trace toggle, Legend popover), and clickable hotspot cue.
+- `repo-modal.js`: Accessible Clean Cyberpunk "Analyze Repository" modal dialog (`POST /api/analyze`) for public GitHub URLs, `owner/repo` slugs, local folder paths, and quick-try presets. Zero `innerHTML`.
+- `controls.js`: Canvas pointer orbit/pan/click/hover, wheel zoom, and keyboard shortcuts (`1–4`, `R`, `E`, `Esc`), safely paused while modals or text inputs have focus.
 - `main.js`: Composition root wiring state, active Plane 1 view, server fetch, controls, and on-demand render scheduling.
 
 ---
@@ -140,3 +142,4 @@ No module reaches into another module's private DOM or internal state:
 - **2026-12-16 — Zero-Bundle Core (Python 3 stdlib + Native ES Modules + Custom 2.5D Canvas Engine)**: Chosen for Phases 1, 3, and 4 to eliminate ~300–500 transitive npm packages, avoid WebGL context-loss & build-chain churn, and render razor-sharp DPR vector typography for the Clean Cyberpunk aesthetic. *(Rejected: React + Vite + R3F + Tailwind for the viewer; Phase 2 React/TSX AST parsing remains cleanly decoupled behind `code-explorer.graph.json`.)*
 - **2026-12-16 — Clean Cyberpunk Dark-First Visual System**: Deep obsidian surface (`#060911`), restrained plane identity hues, semantic amber strictly for high coupling (`>= 6` files), WCAG AA `>= 4.5:1` verified programmatically, plus a clean Light mode toggle.
 - **2026-12-16 — Panel-Driven Architectural Semantics & Practical Plane 1 Wireframe (v0.2.0)**: Extended schema with optional, AST-extractable metadata (`triggers`/`reads`, `order`, `dataLabel`, `async`, `view`, `uiShell`/`uiMeta`, `boundary`, `persistence`) and data-driven Plane 1 wireframe widgets so beginners recognize the actual app UI, trace shared mutable stores & re-render loops, and see browser-vs-network trust boundaries without UML clutter.
+- **2026-12-16 — Pure Python Stdlib Static AST Analyzer & Hardened GitHub Archive Fetcher (Phase 2)**: Built zero-dependency HTML/CSS, JS/TS/JSX/TSX (recursive template-literal & regex-safe tokenizer), and Python `ast` + Express backend analyzers under `code_explorer/analyzer/`, paired with a strict `codeload.github.com`-only zip fetcher (SSRF/zip-slip/symlink/size defenses) exposed via CLI (`python3 -m code_explorer analyze`), `server.py --project`, and the in-viewer "Analyze Repo" GUI (`POST /api/analyze`).

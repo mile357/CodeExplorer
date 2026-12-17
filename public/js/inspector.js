@@ -25,6 +25,46 @@ const PERSISTENCE_LABELS = {
   mock: "Simulated response",
 };
 
+const LANG_BY_EXT = {
+  js: "js", mjs: "js", cjs: "js", jsx: "jsx",
+  ts: "ts", tsx: "tsx", html: "html", htm: "html",
+  css: "css", py: "python", json: "json",
+};
+
+function formatRepoLabel(graph) {
+  const rawUrl = String(graph?.uiShell?.url || "").trim();
+  if (rawUrl.startsWith("github.com/")) {
+    const [repoPart, refPart] = rawUrl.split("@");
+    return refPart ? `https://${repoPart} (branch: ${refPart})` : `https://${repoPart}`;
+  }
+  if (rawUrl.startsWith("https://") || rawUrl.startsWith("http://")) return rawUrl;
+  return graph?.projectName || "this codebase";
+}
+
+export function buildAskPrompt(graph, node, sub, nodeMap) {
+  const repoLabel = formatRepoLabel(graph);
+  const planeDef = PLANE_BY_ID.get(node.plane);
+  const ext = String(node.filePath || "").split(".").pop()?.toLowerCase() || "";
+  const lang = LANG_BY_EXT[ext] || "";
+  const snippet = String(node.codeSnippet || "");
+  const fence = snippet.includes("```") ? "````" : "```";
+
+  const connected = Array.from(sub?.downstreamIds || [])
+    .slice(0, 6)
+    .map((id) => nodeMap.get(id)?.label)
+    .filter(Boolean);
+
+  const lines = [
+    `I'm using CodeExplorer (https://github.com/mile357/CodeExplorer) to understand this app (${repoLabel}) and I'm curious about this section of code. Could you walk me through what it does step by step and make sure that I understand along the way?`,
+    "",
+    `- **Item**: ${node.label} (${planeDef ? `${planeDef.code} // ${planeDef.shortLabel}` : node.kind})`,
+    `- **File**: \`${node.filePath}\` (lines ${node.lineStart}-${node.lineEnd})`,
+  ];
+  if (connected.length > 0) lines.push(`- **Connects to**: ${connected.join(", ")}`);
+  lines.push("", `${fence}${lang}`, snippet, fence);
+  return lines.join("\n");
+}
+
 function buildMarkdownTrace(node, fanOut, sub, nodeMap) {
   const lines = [
     `## CodeExplorer Trace: ${node.label} (\`${node.filePath}:${node.lineStart}-${node.lineEnd}\`)`,
@@ -49,6 +89,7 @@ function buildMarkdownTrace(node, fanOut, sub, nodeMap) {
 export function createInspectorController({ onSelectNode, onClose }) {
   const drawer = document.getElementById("code-inspector");
   const closeBtn = document.getElementById("inspector-close");
+  const askBtn = document.getElementById("inspector-ask-btn");
   const copyBtn = document.getElementById("inspector-copy-trace");
   const planeBadge = document.getElementById("inspector-plane-badge");
   const kindChip = document.getElementById("inspector-kind");
@@ -64,24 +105,23 @@ export function createInspectorController({ onSelectNode, onClose }) {
   const codeFrame = document.getElementById("inspector-code");
 
   let lastTraceMarkdown = "";
+  let lastAskPrompt = "";
 
   closeBtn.addEventListener("click", () => onClose());
 
-  copyBtn.addEventListener("click", async () => {
-    if (!lastTraceMarkdown) return;
+  async function copyToClipboard(btn, text, defaultLabel, successLabel) {
+    if (!text) return;
     try {
-      await navigator.clipboard.writeText(lastTraceMarkdown);
-      copyBtn.textContent = "Copied ✓";
-      window.setTimeout(() => {
-        copyBtn.textContent = "Copy Trace";
-      }, 1500);
+      await navigator.clipboard.writeText(text);
+      btn.textContent = successLabel;
     } catch {
-      copyBtn.textContent = "Copy failed";
-      window.setTimeout(() => {
-        copyBtn.textContent = "Copy Trace";
-      }, 1500);
+      btn.textContent = "Copy failed";
     }
-  });
+    window.setTimeout(() => { btn.textContent = defaultLabel; }, 1600);
+  }
+
+  askBtn?.addEventListener("click", () => copyToClipboard(askBtn, lastAskPrompt, "Ask about this", "Prompt copied ✓"));
+  copyBtn.addEventListener("click", () => copyToClipboard(copyBtn, lastTraceMarkdown, "Copy Trace", "Copied ✓"));
 
   function makeStepButton({ numText, kind, target, dataLabel, deep }) {
     const btn = document.createElement("button");
@@ -126,6 +166,7 @@ export function createInspectorController({ onSelectNode, onClose }) {
       drawer.classList.add("is-closed");
       drawer.setAttribute("aria-hidden", "true");
       lastTraceMarkdown = "";
+      lastAskPrompt = "";
       return;
     }
 
@@ -141,6 +182,7 @@ export function createInspectorController({ onSelectNode, onClose }) {
     const fanOut = computeFanOut(graph, node.id);
     const sub = computeFocusSubgraph(graph, node.id);
     lastTraceMarkdown = buildMarkdownTrace(node, fanOut, sub, nodeMap);
+    lastAskPrompt = buildAskPrompt(graph, node, sub, nodeMap);
 
     planeBadge.textContent = `${planeDef.code} // ${planeDef.shortLabel.toUpperCase()}`;
     planeBadge.dataset.plane = String(node.plane);

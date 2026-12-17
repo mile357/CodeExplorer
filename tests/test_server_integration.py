@@ -131,6 +131,55 @@ class TestServerIntegration(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertTrue(json.loads(resp_body)["ok"])
 
+    def test_post_analyze_demo_local_and_security(self) -> None:
+        origin = f"http://127.0.0.1:{self.port}"
+        demo_dir = str((pathlib.Path(__file__).resolve().parent.parent / "examples" / "demo-app").resolve())
+
+        # Cross-origin rejected -> 403
+        status, _, _ = self.request(
+            "POST",
+            "/api/analyze",
+            body=json.dumps({"source": "demo"}).encode("utf-8"),
+            headers={"Content-Type": "application/json", "Origin": "https://evil.example"},
+        )
+        self.assertEqual(status, 403)
+
+        # SSRF / non-GitHub URL rejected -> 400
+        status, _, body = self.request(
+            "POST",
+            "/api/analyze",
+            body=json.dumps({"source": "https://evil.example/a/b"}).encode("utf-8"),
+            headers={"Content-Type": "application/json", "Origin": origin},
+        )
+        self.assertEqual(status, 400)
+        self.assertFalse(json.loads(body)["ok"])
+
+        # Switch back to bundled demo -> 200
+        status, headers, body = self.request(
+            "POST",
+            "/api/analyze",
+            body=json.dumps({"source": "demo"}).encode("utf-8"),
+            headers={"Content-Type": "application/json", "Origin": origin},
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(headers.get("cache-control"), "no-store")
+        data = json.loads(body)
+        self.assertTrue(data["ok"])
+        self.assertEqual(data["meta"]["sourceType"], "demo")
+
+        # Analyze local demo-app directory -> 200 valid 4-plane graph
+        status, _, body = self.request(
+            "POST",
+            "/api/analyze",
+            body=json.dumps({"source": demo_dir}).encode("utf-8"),
+            headers={"Content-Type": "application/json", "Origin": origin},
+        )
+        self.assertEqual(status, 200)
+        data = json.loads(body)
+        self.assertTrue(data["ok"])
+        self.assertEqual(data["meta"]["sourceType"], "local")
+        self.assertGreaterEqual(data["meta"]["nodeCount"], 20)
+
     def test_corrupted_graph_file_returns_clean_500_without_crashing(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             bad_graph = pathlib.Path(tmp) / "broken.json"

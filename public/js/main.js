@@ -4,18 +4,13 @@
  * spotlighting, Exposé framing, on-demand rendering, HUD, and Code Inspector.
  */
 
-import {
-  createCameraState,
-  isFrontFlatMode,
-  setCameraPreset,
-  setInspectorOffset,
-  stepCamera,
-} from "./camera.js";
+import { createCameraState, isFrontFlatMode, setCameraPreset, setInspectorOffset, stepCamera, updateCameraViewport } from "./camera.js";
 import { bindViewportControls } from "./controls.js";
 import { createHudController } from "./hud.js";
 import { createInspectorController } from "./inspector.js";
 import { buildSceneLayout } from "./layout.js";
 import { readThemePalette, renderScene } from "./renderer.js";
+import { createRepoModalController } from "./repo-modal.js";
 import { ALLOWED_PLANES, computeFanOut, computeFocusSubgraph, validateGraph } from "./schema.js";
 
 const THEME_STORAGE_KEY = "code-explorer.theme";
@@ -33,10 +28,13 @@ const state = {
   zSpacing: 1.55,
   selectedId: null,
   hoveredId: null,
+  directTraceOnly: false,
   connectedNodeIds: new Set(),
   connectedEdgeIds: new Set(),
+  connectedEdgeHops: new Map(),
   hoveredNodeIds: new Set(),
   hoveredEdgeIds: new Set(),
+  hoveredEdgeHops: new Map(),
   xrayAmount: 0,
   xrayTarget: 0,
   hoverTimerId: null,
@@ -64,10 +62,7 @@ function applyTheme(theme) {
 
 function initTheme() {
   let saved = "dark";
-  try {
-    const raw = window.localStorage.getItem(THEME_STORAGE_KEY);
-    if (raw === "light" || raw === "dark") saved = raw;
-  } catch { /* ignore */ }
+  try { const raw = window.localStorage.getItem(THEME_STORAGE_KEY); if (raw === "light" || raw === "dark") saved = raw; } catch { /* ignore */ }
   applyTheme(saved);
 }
 
@@ -78,17 +73,14 @@ function resizeCanvas() {
   canvas.width = Math.round(state.viewportW * dpr);
   canvas.height = Math.round(state.viewportH * dpr);
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  updateCameraViewport(state.camera, state.viewportW, state.viewportH, Boolean(state.selectedId));
   setInspectorOffset(state.camera, computeInspectorShiftPx(Boolean(state.selectedId)));
   requestRender();
 }
 
 function togglePlane(planeId) {
-  if (state.visiblePlanes.has(planeId)) {
-    if (state.visiblePlanes.size === 1) return;
-    state.visiblePlanes.delete(planeId);
-  } else {
-    state.visiblePlanes.add(planeId);
-  }
+  if (state.visiblePlanes.has(planeId)) { if (state.visiblePlanes.size === 1) return; state.visiblePlanes.delete(planeId); }
+  else state.visiblePlanes.add(planeId);
   hud.setVisiblePlanes(state.visiblePlanes);
   requestRender();
 }
@@ -101,10 +93,22 @@ function setActiveView(viewId) {
 }
 
 function clearHoverTimer() {
-  if (state.hoverTimerId !== null) {
-    window.clearTimeout(state.hoverTimerId);
-    state.hoverTimerId = null;
+  if (state.hoverTimerId !== null) { window.clearTimeout(state.hoverTimerId); state.hoverTimerId = null; }
+}
+
+function filterSubgraphByDepth(graph, focusId, sub) {
+  if (!state.directTraceOnly) return { nodeIds: sub.nodeIds, edgeIds: sub.edgeIds, edgeHops: sub.edgeHops };
+  const nodeIds = new Set([focusId]);
+  const edgeIds = new Set();
+  for (const edge of graph.edges) {
+    const hop = sub.edgeHops.get(edge.id);
+    if (hop && hop <= 2) {
+      edgeIds.add(edge.id);
+      nodeIds.add(edge.from);
+      nodeIds.add(edge.to);
+    }
   }
+  return { nodeIds, edgeIds, edgeHops: sub.edgeHops };
 }
 
 function setHover(nodeId) {
@@ -112,29 +116,25 @@ function setHover(nodeId) {
   clearHoverTimer();
 
   if (nodeId && state.graph) {
-    const sub = computeFocusSubgraph(state.graph, nodeId);
+    const sub = filterSubgraphByDepth(state.graph, nodeId, computeFocusSubgraph(state.graph, nodeId));
     state.hoveredNodeIds = sub.nodeIds;
     state.hoveredEdgeIds = sub.edgeIds;
+    state.hoveredEdgeHops = sub.edgeHops;
     if (!state.selectedId) {
-      // Skip debounce when already in X-Ray so scrubbing between buttons stays fluid
       if (state.xrayAmount > 0.15 || reducedMotionQuery.matches) {
         state.xrayTarget = 1;
       } else {
         state.hoverTimerId = window.setTimeout(() => {
           state.hoverTimerId = null;
-          if (!state.selectedId && state.hoveredId === nodeId) {
-            state.xrayTarget = 1;
-            requestRender();
-          }
+          if (!state.selectedId && state.hoveredId === nodeId) { state.xrayTarget = 1; requestRender(); }
         }, HOVER_DEBOUNCE_MS);
       }
     }
   } else {
     state.hoveredNodeIds = new Set();
     state.hoveredEdgeIds = new Set();
-    if (!state.selectedId) {
-      state.xrayTarget = 0;
-    }
+    state.hoveredEdgeHops = new Map();
+    if (!state.selectedId) state.xrayTarget = 0;
   }
   requestRender();
 }
@@ -144,22 +144,20 @@ function setSelection(nodeId) {
   state.selectedId = nodeId;
   if (nodeId && state.graph) {
     const node = state.graph.nodes.find((n) => n.id === nodeId);
-    if (node?.plane === 1 && node.view && node.view !== "shared") {
-      setActiveView(node.view);
-    }
-    if (isFrontFlatMode(state.camera)) {
-      setCameraPreset(state.camera, "isometric");
-      hud.setActivePreset("isometric");
-    }
-    const sub = computeFocusSubgraph(state.graph, nodeId);
+    if (node?.plane === 1 && node.view && node.view !== "shared") setActiveView(node.view);
+    if (isFrontFlatMode(state.camera)) { setCameraPreset(state.camera, "isometric"); hud.setActiveViewMode("3d"); }
+    const sub = filterSubgraphByDepth(state.graph, nodeId, computeFocusSubgraph(state.graph, nodeId));
     state.connectedNodeIds = sub.nodeIds;
     state.connectedEdgeIds = sub.edgeIds;
+    state.connectedEdgeHops = sub.edgeHops;
     state.xrayTarget = 1;
   } else {
     state.connectedNodeIds = new Set();
     state.connectedEdgeIds = new Set();
+    state.connectedEdgeHops = new Map();
     state.xrayTarget = state.hoveredId ? 1 : 0;
   }
+  updateCameraViewport(state.camera, state.viewportW, state.viewportH, Boolean(nodeId));
   setInspectorOffset(state.camera, computeInspectorShiftPx(Boolean(nodeId)));
   hud.setDiscoverCueVisible(!nodeId);
   inspector.render(state.graph, nodeId);
@@ -167,12 +165,16 @@ function setSelection(nodeId) {
 }
 
 function handleCanvasHit({ nodeId, viewTabId }) {
-  if (viewTabId && viewTabId !== state.activeView) {
-    setActiveView(viewTabId);
-    if (state.selectedId && state.selectedId === nodeId) {
-      setSelection(nodeId);
+  if (viewTabId) {
+    const tabNode = state.graph?.nodes.find((n) => n.id === nodeId);
+    const isStandaloneTab = tabNode?.uiMeta?.widget === "tab";
+    if (viewTabId !== state.activeView) {
+      setActiveView(viewTabId);
+      if (!isStandaloneTab) {
+        if (state.selectedId && state.selectedId === nodeId) setSelection(nodeId);
+        return;
+      }
     }
-    return;
   }
   setSelection(nodeId);
 }
@@ -185,7 +187,7 @@ function loadGraphData(graph, sourceLabel) {
   }
   hud.clearError();
   state.graph = graph;
-  state.activeView = graph.uiShell?.defaultView || "tasks";
+  state.activeView = graph.uiShell?.defaultView || graph.uiShell?.views?.[0]?.id || "main";
   state.layout = buildSceneLayout(graph, state.activeView);
   hud.setProjectName(graph.projectName);
 
@@ -220,22 +222,30 @@ const inspector = createInspectorController({
   onClose: () => setSelection(null),
 });
 
+const repoModal = createRepoModalController({
+  onGraphAnalyzed: (graph, meta) => {
+    loadGraphData(graph, meta.source || "analyzed repo");
+    setCameraPreset(state.camera, "isometric");
+    hud.setActiveViewMode("3d");
+  },
+});
+
 const hud = createHudController({
-  onSelectPreset: (presetName) => {
-    setCameraPreset(state.camera, presetName);
-    hud.setActivePreset(presetName);
+  onSelectViewMode: (mode) => {
+    setCameraPreset(state.camera, mode === "2d" ? "expose" : "isometric", state.viewportW, state.viewportH, Boolean(state.selectedId));
+    hud.setActiveViewMode(mode);
     requestRender();
   },
   onTogglePlane: (planeId) => togglePlane(planeId),
-  onSpreadChange: (value) => {
-    state.zSpacing = value;
-    requestRender();
-  },
-  onToggleTheme: () => {
-    const current = document.documentElement.getAttribute("data-theme");
-    applyTheme(current === "light" ? "dark" : "light");
+  onSpreadChange: (value) => { state.zSpacing = value; requestRender(); },
+  onToggleTheme: () => applyTheme(document.documentElement.getAttribute("data-theme") === "light" ? "dark" : "light"),
+  onToggleDirectTrace: () => {
+    state.directTraceOnly = !state.directTraceOnly;
+    hud.setDirectTrace(state.directTraceOnly);
+    if (state.selectedId) setSelection(state.selectedId); else if (state.hoveredId) setHover(state.hoveredId); else requestRender();
   },
   onUploadGraph: (json, filename) => loadGraphData(json, filename),
+  onOpenRepoModal: () => repoModal.open(),
   onRetryLoad: () => fetchDefaultGraph(),
   onSelectHotspot: (id) => setSelection(id),
 });
@@ -273,6 +283,7 @@ function renderFrame(timestamp) {
     activeFocusId,
     connectedNodeIds: state.selectedId ? state.connectedNodeIds : state.hoveredNodeIds,
     connectedEdgeIds: state.selectedId ? state.connectedEdgeIds : state.hoveredEdgeIds,
+    edgeHops: state.selectedId ? state.connectedEdgeHops : state.hoveredEdgeHops,
     xrayAmount: state.xrayAmount,
     isHoverOnly,
   }, state.palette, state.animPhase, reducedMotionQuery.matches);
@@ -292,16 +303,11 @@ function requestRender() {
 bindViewportControls({
   canvas,
   getState: () => state,
+  isModalOpen: () => repoModal.isOpen(),
   onSelectHit: (hit) => handleCanvasHit(hit),
   onHoverNode: (id) => setHover(id),
-  onCameraChange: (preset) => {
-    hud.setActivePreset(preset);
-    requestRender();
-  },
-  onSelectPreset: (preset) => {
-    hud.setActivePreset(preset);
-    requestRender();
-  },
+  onCameraChange: (preset) => { hud.setActiveViewMode(preset === "expose" || state.camera.target.expose > 0.5 ? "2d" : "3d"); requestRender(); },
+  onSelectPreset: (preset) => { hud.setActiveViewMode(preset === "expose" ? "2d" : "3d"); requestRender(); },
   onTogglePlane: (planeId) => togglePlane(planeId),
 });
 

@@ -41,12 +41,12 @@ function drawQuad(ctx, pts) {
   ctx.closePath();
 }
 
-function projectRect(x, y, w, h, ox, z, camera, vw, vh) {
+function projectRect(x, y, w, h, ox, oy, z, camera, vw, vh) {
   return [
-    projectPoint(x + ox, y, z, camera, vw, vh),
-    projectPoint(x + w + ox, y, z, camera, vw, vh),
-    projectPoint(x + w + ox, y + h, z, camera, vw, vh),
-    projectPoint(x + ox, y + h, z, camera, vw, vh),
+    projectPoint(x + ox, y + oy, z, camera, vw, vh),
+    projectPoint(x + w + ox, y + oy, z, camera, vw, vh),
+    projectPoint(x + w + ox, y + h + oy, z, camera, vw, vh),
+    projectPoint(x + ox, y + h + oy, z, camera, vw, vh),
   ];
 }
 
@@ -82,7 +82,7 @@ function drawBackdrop(ctx, vw, vh, palette) {
   }
 }
 
-function drawCornerBrackets(ctx, x, y, w, h, ox, z, camera, vw, vh, color, alpha) {
+function drawCornerBrackets(ctx, x, y, w, h, ox, oy, z, camera, vw, vh, color, alpha) {
   const tick = 0.24;
   const corners = [
     [[x, y + tick], [x, y], [x + tick, y]],
@@ -95,9 +95,9 @@ function drawCornerBrackets(ctx, x, y, w, h, ox, z, camera, vw, vh, color, alpha
   ctx.globalAlpha = alpha;
   ctx.lineWidth = 1.8;
   for (const pts of corners) {
-    const p0 = projectPoint(pts[0][0] + ox, pts[0][1], z, camera, vw, vh);
-    const p1 = projectPoint(pts[1][0] + ox, pts[1][1], z, camera, vw, vh);
-    const p2 = projectPoint(pts[2][0] + ox, pts[2][1], z, camera, vw, vh);
+    const p0 = projectPoint(pts[0][0] + ox, pts[0][1] + oy, z, camera, vw, vh);
+    const p1 = projectPoint(pts[1][0] + ox, pts[1][1] + oy, z, camera, vw, vh);
+    const p2 = projectPoint(pts[2][0] + ox, pts[2][1] + oy, z, camera, vw, vh);
     ctx.beginPath();
     ctx.moveTo(p0.sx, p0.sy);
     ctx.lineTo(p1.sx, p1.sy);
@@ -107,7 +107,7 @@ function drawCornerBrackets(ctx, x, y, w, h, ox, z, camera, vw, vh, color, alpha
   ctx.restore();
 }
 
-function drawPlaneSurface(ctx, layout, planeId, ox, z, nodeCount, camera, vw, vh, palette, xray, planeAlpha) {
+function drawPlaneSurface(ctx, layout, planeId, ox, oy, z, nodeCount, camera, vw, vh, palette, xray, planeAlpha) {
   const halfW = PLANE_WIDTH / 2;
   const halfH = PLANE_HEIGHT / 2;
   const color = palette.planeColors[planeId];
@@ -118,7 +118,7 @@ function drawPlaneSurface(ctx, layout, planeId, ox, z, nodeCount, camera, vw, vh
   const targetSlab = planeId === 1 ? 0.16 : 0.44;
   const slabAlpha = lerp(0.94, targetSlab, stackedXray) * planeAlpha;
 
-  const corners = projectRect(-halfW, -halfH, PLANE_WIDTH, PLANE_HEIGHT, ox, z, camera, vw, vh);
+  const corners = projectRect(-halfW, -halfH, PLANE_WIDTH, PLANE_HEIGHT, ox, oy, z, camera, vw, vh);
 
   ctx.save();
   drawQuad(ctx, corners);
@@ -136,15 +136,15 @@ function drawPlaneSurface(ctx, layout, planeId, ox, z, nodeCount, camera, vw, vh
   ctx.lineWidth = 0.75;
   for (let i = 1; i < 8; i += 1) {
     const gx = -halfW + (PLANE_WIDTH * i) / 8 + ox;
-    const a = projectPoint(gx, -halfH, z, camera, vw, vh);
-    const b = projectPoint(gx, halfH, z, camera, vw, vh);
+    const a = projectPoint(gx, -halfH + oy, z, camera, vw, vh);
+    const b = projectPoint(gx, halfH + oy, z, camera, vw, vh);
     ctx.beginPath();
     ctx.moveTo(a.sx, a.sy);
     ctx.lineTo(b.sx, b.sy);
     ctx.stroke();
   }
   for (let j = 1; j < 5; j += 1) {
-    const gy = -halfH + (PLANE_HEIGHT * j) / 5;
+    const gy = -halfH + (PLANE_HEIGHT * j) / 5 + oy;
     const a = projectPoint(-halfW + ox, gy, z, camera, vw, vh);
     const b = projectPoint(halfW + ox, gy, z, camera, vw, vh);
     ctx.beginPath();
@@ -155,8 +155,8 @@ function drawPlaneSurface(ctx, layout, planeId, ox, z, nodeCount, camera, vw, vh
 
   if (planeId === 4 && layout.hasPlane4BoundarySplit) {
     const sx = layout.plane4SplitX + ox;
-    const top = projectPoint(sx, -halfH + 0.44, z, camera, vw, vh);
-    const bot = projectPoint(sx, halfH - 0.16, z, camera, vw, vh);
+    const top = projectPoint(sx, -halfH + 0.44 + oy, z, camera, vw, vh);
+    const bot = projectPoint(sx, halfH - 0.16 + oy, z, camera, vw, vh);
     ctx.setLineDash([5, 5]);
     ctx.strokeStyle = color;
     ctx.globalAlpha = 0.48 * planeAlpha;
@@ -167,8 +167,8 @@ function drawPlaneSurface(ctx, layout, planeId, ox, z, nodeCount, camera, vw, vh
     ctx.stroke();
     ctx.setLineDash([]);
 
-    const leftLbl = projectPoint(-halfW + 0.24 + ox, -halfH + 0.5, z, camera, vw, vh);
-    const rightLbl = projectPoint(sx + 0.18, -halfH + 0.5, z, camera, vw, vh);
+    const leftLbl = projectPoint(-halfW + 0.24 + ox, -halfH + 0.5 + oy, z, camera, vw, vh);
+    const rightLbl = projectPoint(sx + 0.18, -halfH + 0.5 + oy, z, camera, vw, vh);
     const subFs = Math.max(7.5, Math.min(10, leftLbl.scale * 0.095));
     ctx.font = `700 ${subFs.toFixed(1)}px "JetBrains Mono", ui-monospace, monospace`;
     ctx.fillStyle = palette.textMuted;
@@ -179,9 +179,9 @@ function drawPlaneSurface(ctx, layout, planeId, ox, z, nodeCount, camera, vw, vh
   }
   ctx.restore();
 
-  drawCornerBrackets(ctx, -halfW, -halfH, PLANE_WIDTH, PLANE_HEIGHT, ox, z, camera, vw, vh, color, lerp(0.85, 0.48, stackedXray) * planeAlpha);
+  drawCornerBrackets(ctx, -halfW, -halfH, PLANE_WIDTH, PLANE_HEIGHT, ox, oy, z, camera, vw, vh, color, lerp(0.85, 0.48, stackedXray) * planeAlpha);
 
-  const labelPt = projectPoint(-halfW + 0.18 + ox, -halfH + 0.2, z, camera, vw, vh);
+  const labelPt = projectPoint(-halfW + 0.18 + ox, -halfH + 0.2 + oy, z, camera, vw, vh);
   const fontSize = Math.max(9, Math.min(13, labelPt.scale * 0.135));
   ctx.save();
   ctx.font = `700 ${fontSize.toFixed(1)}px "JetBrains Mono", ui-monospace, monospace`;
@@ -199,7 +199,7 @@ function truncateLabel(ctx, text, maxWidth) {
   return `${out}…`;
 }
 
-function drawCodeNodePlate(ctx, placed, ox, z, camera, vw, vh, palette, focusState, animPhase, planeAlpha) {
+function drawCodeNodePlate(ctx, placed, ox, oy, z, camera, vw, vh, palette, focusState, animPhase, planeAlpha) {
   const { node, rect, fanOut } = placed;
   const planeColor = palette.planeColors[node.plane];
   const isHighFanOut = fanOut.severity === "high";
@@ -217,8 +217,8 @@ function drawCodeNodePlate(ctx, placed, ox, z, camera, vw, vh, palette, focusSta
   const baseAlpha = isOrphan && !isSelected && !isHovered ? 0.62 : 1.0;
   const alpha = (isConnected ? 1.0 : lerp(baseAlpha, 0.13, xray)) * planeAlpha;
 
-  const quad = projectRect(rect.x, rect.y, rect.w, rect.h, ox, z, camera, vw, vh);
-  const center = projectPoint(rect.cx + ox, rect.cy, z, camera, vw, vh);
+  const quad = projectRect(rect.x, rect.y, rect.w, rect.h, ox, oy, z, camera, vw, vh);
+  const center = projectPoint(rect.cx + ox, rect.cy + oy, z, camera, vw, vh);
 
   ctx.save();
   ctx.globalAlpha = alpha;
@@ -254,7 +254,7 @@ function drawCodeNodePlate(ctx, placed, ox, z, camera, vw, vh, palette, focusSta
   ctx.shadowBlur = 0;
 
   if (!isOrphan) {
-    const barQuad = projectRect(rect.x, rect.y, Math.min(0.065, rect.w * 0.12), rect.h, ox, z, camera, vw, vh);
+    const barQuad = projectRect(rect.x, rect.y, Math.min(0.065, rect.w * 0.12), rect.h, ox, oy, z, camera, vw, vh);
     drawQuad(ctx, barQuad);
     ctx.fillStyle = accentColor;
     ctx.fill();
@@ -293,19 +293,19 @@ export function renderScene(ctx, vw, vh, layout, visiblePlanes, zSpacing, camera
   const visibleSet = new Set(visiblePlanes);
   const sorted = getPlanesSortedBackToFront(visiblePlanes, zSpacing, camera);
 
-  for (const { planeId, offsetX, z } of sorted) {
+  for (const { planeId, offsetX, offsetY, z } of sorted) {
     const planeNodes = layout.nodesByPlane.get(planeId) || [];
     const planeAlpha = frontFlat && planeId > 1 ? 0.08 : 1.0;
 
-    drawPlaneSurface(ctx, layout, planeId, offsetX, z, planeNodes.length, camera, vw, vh, palette, effectiveFocus.xrayAmount || 0, planeAlpha);
+    drawPlaneSurface(ctx, layout, planeId, offsetX, offsetY, z, planeNodes.length, camera, vw, vh, palette, effectiveFocus.xrayAmount || 0, planeAlpha);
 
     if (planeId === 1) {
-      drawPlane1Wireframe(ctx, layout, offsetX, z, camera, vw, vh, palette, effectiveFocus, animPhase);
+      drawPlane1Wireframe(ctx, layout, offsetX, offsetY, z, camera, vw, vh, palette, effectiveFocus, animPhase);
     } else {
       for (const node of planeNodes) {
         const placed = layout.placedNodes.get(node.id);
         if (placed) {
-          drawCodeNodePlate(ctx, placed, offsetX, z, camera, vw, vh, palette, effectiveFocus, animPhase, planeAlpha);
+          drawCodeNodePlate(ctx, placed, offsetX, offsetY, z, camera, vw, vh, palette, effectiveFocus, animPhase, planeAlpha);
         }
       }
     }

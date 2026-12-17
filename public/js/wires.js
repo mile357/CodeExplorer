@@ -22,12 +22,12 @@ function evalCubicBezier3D(p0, p1, p2, p3, t) {
 
 function getAnchorPoint(placed, layout, zSpacing, camera) {
   const { node, rect } = placed;
-  const { offsetX, z } = getPlaneTransform(node.plane, zSpacing, camera);
+  const { offsetX, offsetY, z } = getPlaneTransform(node.plane, zSpacing, camera);
   if (node.plane === 1 && !isNodeVisibleInView(node, layout.activeView)) {
     const tab = (layout.viewTabRects || []).find((t) => t.viewId === node.view);
-    if (tab) return { x: tab.rect.cx + offsetX, y: tab.rect.cy, z };
+    if (tab) return { x: tab.rect.cx + offsetX, y: tab.rect.cy + offsetY, z };
   }
-  return { x: rect.cx + offsetX, y: rect.cy, z };
+  return { x: rect.cx + offsetX, y: rect.cy + offsetY, z };
 }
 
 function getDashPattern(edge) {
@@ -56,12 +56,18 @@ export function drawConnectionWires(
   }
 
   const isHoverPreviewOnly = Boolean(focusState.isHoverOnly);
-  const activeEdges = layout.edges.filter((e) => activeEdgeIds.has(e.id));
+  const edgeHops = focusState.edgeHops || new Map();
+  // Draw deeper transitive hops first so primary 1-hop wires stay crisp on top
+  const activeEdges = layout.edges
+    .filter((e) => activeEdgeIds.has(e.id))
+    .sort((a, b) => (edgeHops.get(b.id) || 1) - (edgeHops.get(a.id) || 1));
   const rootPlaced = layout.placedNodes.get(focusState.activeFocusId);
   const highlightAmber = Boolean(rootPlaced && rootPlaced.fanOut.severity === "high");
 
   for (let idx = 0; idx < activeEdges.length; idx += 1) {
     const edge = activeEdges[idx];
+    const hop = edgeHops.get(edge.id) || 1;
+    const hopWeight = hop <= 1 ? 1.0 : hop === 2 ? 0.68 : 0.3;
     const src = layout.placedNodes.get(edge.from);
     const dst = layout.placedNodes.get(edge.to);
     if (!src || !dst) continue;
@@ -74,11 +80,17 @@ export function drawConnectionWires(
     let p1;
     let p2;
     if (sameZ) {
-      // Graceful horizontal ribbon arch in Exposé or intra-plane connections
-      const dx = (p3.x - p0.x) * 0.42;
-      const arch = 0.42 + Math.min(1.1, Math.abs(p3.x - p0.x) * 0.08);
-      p1 = { x: p0.x + dx, y: p0.y - arch, z: p0.z };
-      p2 = { x: p3.x - dx, y: p3.y - arch, z: p3.z };
+      // Graceful curved ribbon in Exposé (works for horizontal, vertical, and diagonal 2x2 links)
+      const dx = p3.x - p0.x;
+      const dy = p3.y - p0.y;
+      const dist = Math.hypot(dx, dy) || 1;
+      const curve = Math.min(0.9, 0.28 + dist * 0.08);
+      // Normal pointing gently upward/outward
+      let nx = -dy / dist;
+      let ny = dx / dist;
+      if (ny > 0) { nx = -nx; ny = -ny; }
+      p1 = { x: p0.x + dx * 0.34 + nx * curve, y: p0.y + dy * 0.34 + ny * curve, z: p0.z };
+      p2 = { x: p0.x + dx * 0.66 + nx * curve, y: p0.y + dy * 0.66 + ny * curve, z: p3.z };
     } else {
       const dz = (p3.z - p0.z) * 0.45;
       p1 = { x: p0.x, y: p0.y, z: p0.z + dz };
@@ -106,25 +118,27 @@ export function drawConnectionWires(
     ctx.lineCap = "round";
     ctx.setLineDash(dash);
 
-    ctx.globalAlpha = (isHoverPreviewOnly ? 0.2 : palette.isLight ? 0.22 : 0.28) * xray;
-    ctx.lineWidth = isHoverPreviewOnly ? 4.2 : 5.8;
-    ctx.stroke();
+    if (hop <= 2) {
+      ctx.globalAlpha = (isHoverPreviewOnly ? 0.18 : palette.isLight ? 0.2 : 0.26) * hopWeight * xray;
+      ctx.lineWidth = (isHoverPreviewOnly ? 4.0 : 5.4) * (hop === 1 ? 1 : 0.8);
+      ctx.stroke();
+    }
 
-    ctx.globalAlpha = (isHoverPreviewOnly ? 0.78 : 0.95) * xray;
-    ctx.lineWidth = isHoverPreviewOnly ? 1.65 : 2.0;
+    ctx.globalAlpha = (isHoverPreviewOnly ? 0.78 : 0.95) * hopWeight * xray;
+    ctx.lineWidth = (isHoverPreviewOnly ? 1.6 : 2.1) * (hop === 1 ? 1 : hop === 2 ? 0.82 : 0.6);
     ctx.stroke();
     ctx.setLineDash([]);
 
-    if (!isHoverPreviewOnly && !reducedMotion) {
+    if (!isHoverPreviewOnly && !reducedMotion && hop <= 2) {
       const pulseT = (animPhase * 0.45 + idx * 0.15) % 1;
       const pulsePt3D = evalCubicBezier3D(p0, p1, p2, p3, pulseT);
       const pulse = projectPoint(pulsePt3D.x, pulsePt3D.y, pulsePt3D.z, camera, vw, vh);
       ctx.beginPath();
-      ctx.arc(pulse.sx, pulse.sy, 3.4, 0, Math.PI * 2);
+      ctx.arc(pulse.sx, pulse.sy, hop === 1 ? 3.4 : 2.5, 0, Math.PI * 2);
       ctx.fillStyle = palette.isLight ? wireColor : "#ffffff";
       ctx.shadowColor = wireColor;
-      ctx.shadowBlur = 11;
-      ctx.globalAlpha = 0.95 * xray;
+      ctx.shadowBlur = hop === 1 ? 11 : 6;
+      ctx.globalAlpha = 0.92 * hopWeight * xray;
       ctx.fill();
     }
     ctx.restore();

@@ -191,23 +191,39 @@ export function buildSceneLayout(graph, activeView = null) {
     }
   }
 
-  // Compute view tab hit rectangles inside the nav widget for direct Plane 1 view switching
+  // Compute view tab hit rectangles (supports both combined `nav` and standalone per-tab `tab` nodes)
   const viewTabRects = [];
-  const navNode = p1List.find((n) => n.uiMeta?.widget === "nav" && Array.isArray(n.uiMeta.tabs));
-  if (navNode && placedNodes.has(navNode.id)) {
-    const nr = placedNodes.get(navNode.id).rect;
-    const tabs = navNode.uiMeta.tabs;
-    const gap = 0.06;
-    const tabW = (nr.w - gap * (tabs.length - 1)) / tabs.length;
-    tabs.forEach((tab, idx) => {
-      const x = nr.x + idx * (tabW + gap);
+  const standaloneTabs = p1List.filter((n) => n.uiMeta?.widget === "tab" && n.uiMeta.tabId);
+  if (standaloneTabs.length > 0) {
+    for (const tabNode of standaloneTabs) {
+      const placed = placedNodes.get(tabNode.id);
+      if (!placed) continue;
       viewTabRects.push({
-        viewId: tab.id,
-        label: tab.label,
-        navNodeId: navNode.id,
-        rect: { x, y: nr.y, w: tabW, h: nr.h, cx: x + tabW / 2, cy: nr.y + nr.h / 2 },
+        viewId: tabNode.uiMeta.tabId,
+        label: tabNode.uiMeta.buttonText || tabNode.label,
+        navNodeId: tabNode.id,
+        isStandaloneTab: true,
+        rect: placed.rect,
       });
-    });
+    }
+  } else {
+    const navNode = p1List.find((n) => n.uiMeta?.widget === "nav" && Array.isArray(n.uiMeta.tabs));
+    if (navNode && placedNodes.has(navNode.id)) {
+      const nr = placedNodes.get(navNode.id).rect;
+      const tabs = navNode.uiMeta.tabs;
+      const gap = 0.06;
+      const tabW = (nr.w - gap * (tabs.length - 1)) / tabs.length;
+      tabs.forEach((tab, idx) => {
+        const x = nr.x + idx * (tabW + gap);
+        viewTabRects.push({
+          viewId: tab.id,
+          label: tab.label,
+          navNodeId: navNode.id,
+          isStandaloneTab: false,
+          rect: { x, y: nr.y, w: tabW, h: nr.h, cx: x + tabW / 2, cy: nr.y + nr.h / 2 },
+        });
+      });
+    }
   }
 
   const plane4SplitX = -PLANE_WIDTH / 2 + PAD_X + (PLANE_WIDTH - PAD_X * 2) * 0.34;

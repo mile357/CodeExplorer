@@ -194,8 +194,9 @@ for (const path of files) {{
         harness = f"""
 import {{ validateGraph, computeFocusSubgraph, computeFanOut }} from "{PUBLIC_JS / 'schema.js'}";
 import {{ buildSceneLayout, isNodeVisibleInView }} from "{PUBLIC_JS / 'layout.js'}";
-import {{ createCameraState, getPlaneTransform, projectPoint, pickAtScreen, CAMERA_PRESETS }} from "{PUBLIC_JS / 'camera.js'}";
+import {{ computeExposeLayout, createCameraState, getPlaneTransform, projectPoint, pickAtScreen, CAMERA_PRESETS }} from "{PUBLIC_JS / 'camera.js'}";
 import {{ tokenizeLine }} from "{PUBLIC_JS / 'syntax.js'}";
+import {{ buildAskPrompt }} from "{PUBLIC_JS / 'inspector.js'}";
 
 const graph = {json.dumps(graph)};
 const errs = validateGraph(graph);
@@ -219,7 +220,11 @@ for (const n of graph.nodes) {{
   jsSub[n.id] = Array.from(computeFocusSubgraph(graph, n.id).nodeIds).sort();
 }}
 
-// Verify 3D projection -> ray-plane picking across all 4 presets (incl. Expose) & all Plane 1 views
+// Verify adaptive Exposé chooses 2x2 four-square on standard desktops and 4x1 on super-ultrawides
+if (computeExposeLayout(1440, 900, false).cols !== 2) throw new Error("Expected 2x2 Exposé on 1440x900");
+if (computeExposeLayout(3440, 1080, false).cols !== 4) throw new Error("Expected 4x1 Exposé on 3440x1080");
+
+// Verify 3D projection -> ray-plane picking across all 4 presets (incl. 2x2 Expose) & all Plane 1 views
 const vw = 1280, vh = 800, zSpacing = 1.55;
 for (const viewId of ["tasks", "notes", "settings"]) {{
   const layout = buildSceneLayout(graph, viewId);
@@ -227,7 +232,7 @@ for (const viewId of ["tasks", "notes", "settings"]) {{
     const cam = createCameraState(preset);
     const t1 = getPlaneTransform(1, zSpacing, cam);
     for (const tab of layout.viewTabRects) {{
-      const pt = projectPoint(tab.rect.cx + t1.offsetX, tab.rect.cy, t1.z, cam, vw, vh);
+      const pt = projectPoint(tab.rect.cx + t1.offsetX, tab.rect.cy + t1.offsetY, t1.z, cam, vw, vh);
       const hit = pickAtScreen(pt.sx, pt.sy, layout, [1, 2, 3, 4], zSpacing, cam, vw, vh);
       if (hit.viewTabId !== tab.viewId) {{
         throw new Error(`Tab pick mismatch on ${{preset}}/${{viewId}} for ${{tab.viewId}}: got ${{hit.viewTabId}}`);
@@ -239,7 +244,7 @@ for (const viewId of ["tasks", "notes", "settings"]) {{
       for (const node of layout.nodesByPlane.get(pid)) {{
         if (!isNodeVisibleInView(node, viewId)) continue;
         const placed = layout.placedNodes.get(node.id);
-        const pt = projectPoint(placed.rect.cx + tp.offsetX, placed.rect.cy, tp.z, cam, vw, vh);
+        const pt = projectPoint(placed.rect.cx + tp.offsetX, placed.rect.cy + tp.offsetY, tp.z, cam, vw, vh);
         const hit = pickAtScreen(pt.sx, pt.sy, layout, [1, 2, 3, 4], zSpacing, cam, vw, vh);
         if (hit.nodeId !== node.id) {{
           throw new Error(`Ray pick mismatch on ${{preset}}/${{viewId}}/P${{pid}} for ${{node.id}}: got ${{hit.nodeId}}`);
@@ -254,6 +259,15 @@ const xssLine = '<img src=x onerror="alert(1)">';
 const toks = tokenizeLine(xssLine, true);
 if (toks.map((t) => t.text).join("") !== xssLine) {{
   throw new Error("Tokenizer mutated source text");
+}}
+
+// Verify "Ask about this" prompt builder includes GitHub repo link and code snippet
+const sampleNode = graph.nodes[0];
+const sampleMap = new Map(graph.nodes.map((n) => [n.id, n]));
+const ghGraph = {{ ...graph, uiShell: {{ ...graph.uiShell, url: "github.com/mile357/heyJournal" }} }};
+const askPrompt = buildAskPrompt(ghGraph, sampleNode, computeFocusSubgraph(ghGraph, sampleNode.id), sampleMap);
+if (!askPrompt.includes("https://github.com/mile357/CodeExplorer") || !askPrompt.includes("https://github.com/mile357/heyJournal") || !askPrompt.includes(sampleNode.codeSnippet)) {{
+  throw new Error("buildAskPrompt missing CodeExplorer URL, target repo URL, or code snippet");
 }}
 
 print(JSON.stringify({{ jsFan, jsSub }}));

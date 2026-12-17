@@ -1,23 +1,41 @@
 /**
- * Pure 3D perspective camera math, smooth spring presets (including Exposé
- * side-by-side layout), inspector framing offset, and exact ray-plane picking.
+ * Pure 3D perspective camera math, smooth spring presets (including adaptive
+ * 2x2 / 4x1 Exposé layout for maximum screen utilization), inspector framing
+ * offset, and exact ray-plane picking.
  */
 
 import { PLANE_HEIGHT, PLANE_WIDTH, isNodeVisibleInView, planeIndexToZ } from "./layout.js";
 
-export const EXPOSE_GAP = 0.42;
+export const EXPOSE_GAP = 0.46;
+export const EXPOSE_GAP_Y = 0.42;
 
 export const CAMERA_PRESETS = Object.freeze({
   isometric: Object.freeze({ yaw: -0.56, pitch: 0.24, distance: 10.6, panX: 0, panY: 0, expose: 0 }),
   front: Object.freeze({ yaw: 0.0, pitch: 0.0, distance: 8.4, panX: 0, panY: 0, expose: 0 }),
   side: Object.freeze({ yaw: -1.16, pitch: 0.14, distance: 11.4, panX: 0, panY: 0, expose: 0 }),
-  expose: Object.freeze({ yaw: 0.0, pitch: 0.0, distance: 20.5, panX: 0, panY: 0, expose: 1 }),
+  expose: Object.freeze({ yaw: 0.0, pitch: 0.0, distance: 11.8, panX: 0, panY: 0, expose: 1 }),
 });
 
 export const MIN_PITCH = -1.1;
 export const MAX_PITCH = 1.1;
 export const MIN_DISTANCE = 4.6;
 export const MAX_DISTANCE = 34.0;
+
+export function computeExposeLayout(viewportWidth = 1280, viewportHeight = 800, inspectorOpen = false) {
+  const availW = Math.max(320, viewportWidth - (inspectorOpen && viewportWidth >= 920 ? 440 : 64));
+  const availH = Math.max(240, viewportHeight - 176);
+  const focal = getFocalLength(viewportWidth, viewportHeight);
+
+  let best = { cols: 2, rows: 2, maxScale: 0 };
+  for (const [cols, rows] of [[2, 2], [4, 1]]) {
+    const totalW = cols * PLANE_WIDTH + (cols - 1) * EXPOSE_GAP;
+    const totalH = rows * PLANE_HEIGHT + (rows - 1) * EXPOSE_GAP_Y;
+    const maxScale = Math.min(availW / totalW, availH / totalH);
+    if (maxScale > best.maxScale) best = { cols, rows, maxScale };
+  }
+  const distance = Math.max(MIN_DISTANCE, Math.min(MAX_DISTANCE, focal / (best.maxScale * 0.96)));
+  return { cols: best.cols, rows: best.rows, distance };
+}
 
 export function createCameraState(presetName = "isometric") {
   const base = CAMERA_PRESETS[presetName] || CAMERA_PRESETS.isometric;
@@ -28,17 +46,32 @@ export function createCameraState(presetName = "isometric") {
     panX: base.panX,
     panY: base.panY,
     expose: base.expose,
+    exposeCols: 2,
     viewOffsetX: 0,
     target: { ...base, viewOffsetX: 0 },
     preset: presetName,
   };
 }
 
-export function setCameraPreset(camera, presetName) {
+export function updateCameraViewport(camera, viewportWidth, viewportHeight, inspectorOpen = false) {
+  const fit = computeExposeLayout(viewportWidth, viewportHeight, inspectorOpen);
+  camera.exposeCols = fit.cols;
+  if (camera.preset === "expose") {
+    camera.target.distance = fit.distance;
+  }
+}
+
+export function setCameraPreset(camera, presetName, viewportWidth = null, viewportHeight = null, inspectorOpen = false) {
   const preset = CAMERA_PRESETS[presetName];
   if (!preset) return;
   camera.preset = presetName;
-  camera.target = { ...preset, viewOffsetX: camera.target.viewOffsetX || 0 };
+  let distance = preset.distance;
+  if (presetName === "expose" && viewportWidth && viewportHeight) {
+    const fit = computeExposeLayout(viewportWidth, viewportHeight, inspectorOpen);
+    camera.exposeCols = fit.cols;
+    distance = fit.distance;
+  }
+  camera.target = { ...preset, distance, viewOffsetX: camera.target.viewOffsetX || 0 };
 }
 
 export function setInspectorOffset(camera, offsetPx) {
@@ -65,14 +98,26 @@ export function clampCameraTarget(camera) {
   camera.target.pitch = Math.max(MIN_PITCH, Math.min(MAX_PITCH, camera.target.pitch));
   camera.target.distance = Math.max(MIN_DISTANCE, Math.min(MAX_DISTANCE, camera.target.distance));
   const panLimitX = camera.target.expose > 0.5 ? 11.0 : 4.5;
+  const panLimitY = camera.target.expose > 0.5 ? 5.5 : 3.5;
   camera.target.panX = Math.max(-panLimitX, Math.min(panLimitX, camera.target.panX));
-  camera.target.panY = Math.max(-3.5, Math.min(3.5, camera.target.panY));
+  camera.target.panY = Math.max(-panLimitY, Math.min(panLimitY, camera.target.panY));
 }
 
 export function getPlaneTransform(planeId, zSpacing, camera) {
   const ex = camera.expose || 0;
+  const cols = camera.exposeCols === 4 ? 4 : 2;
+  if (cols === 4) {
+    return {
+      offsetX: (planeId - 2.5) * (PLANE_WIDTH + EXPOSE_GAP) * ex,
+      offsetY: 0,
+      z: planeIndexToZ(planeId, zSpacing) * (1 - ex),
+    };
+  }
+  const col = (planeId - 1) % 2;
+  const row = Math.floor((planeId - 1) / 2);
   return {
-    offsetX: (planeId - 2.5) * (PLANE_WIDTH + EXPOSE_GAP) * ex,
+    offsetX: (col - 0.5) * (PLANE_WIDTH + EXPOSE_GAP) * ex,
+    offsetY: (row - 0.5) * (PLANE_HEIGHT + EXPOSE_GAP_Y) * ex,
     z: planeIndexToZ(planeId, zSpacing) * (1 - ex),
   };
 }
@@ -148,9 +193,9 @@ export function screenToWorldRay(sx, sy, camera, viewportWidth, viewportHeight) 
 
 export function getPlanesSortedBackToFront(visiblePlanes, zSpacing, camera) {
   const scored = visiblePlanes.map((planeId) => {
-    const { offsetX, z } = getPlaneTransform(planeId, zSpacing, camera);
-    const cam = worldToCamera(offsetX, 0, z, camera);
-    return { planeId, offsetX, z, depth: cam.z };
+    const { offsetX, offsetY, z } = getPlaneTransform(planeId, zSpacing, camera);
+    const cam = worldToCamera(offsetX, offsetY, z, camera);
+    return { planeId, offsetX, offsetY, z, depth: cam.z };
   });
   scored.sort((a, b) => b.depth - a.depth);
   return scored;
@@ -177,12 +222,12 @@ export function pickAtScreen(
   const halfW = PLANE_WIDTH / 2;
   const halfH = PLANE_HEIGHT / 2;
 
-  for (const { planeId, offsetX, z } of frontToBack) {
+  for (const { planeId, offsetX, offsetY, z } of frontToBack) {
     if (Math.abs(ray.dir.z) < 1e-6) continue;
     const t = (z - ray.origin.z) / ray.dir.z;
     if (t <= 0.1) continue;
     const hx = ray.origin.x + t * ray.dir.x - offsetX;
-    const hy = ray.origin.y + t * ray.dir.y;
+    const hy = ray.origin.y + t * ray.dir.y - offsetY;
     if (hx < -halfW || hx > halfW || hy < -halfH || hy > halfH) continue;
 
     if (planeId === 1) {

@@ -57,7 +57,6 @@ body {
 }
 
 .hud-brand,
-.preset-group,
 .hud-actions {
   display: flex;
   align-items: center;
@@ -142,6 +141,25 @@ body {
 .copy-trace-btn,
 .legend-toggle {
   border-color: var(--border-subtle);
+}
+
+.inspector-actions-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.ask-llm-btn {
+  flex: 1;
+  border-color: var(--plane-1);
+  background: var(--surface-card);
+  color: var(--plane-1);
+}
+
+.ask-llm-btn:hover {
+  background: var(--surface-elevated);
+  color: var(--text-primary);
 }
 
 /* Status / Error Banner */
@@ -272,6 +290,50 @@ body {
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-md);
   box-shadow: var(--shadow-hud);
+}
+
+.view-mode-toggle {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-card);
+  border: 1px solid var(--border-subtle);
+  gap: 2px;
+}
+
+.view-mode-btn {
+  min-width: 40px;
+  min-height: 36px;
+  padding: 0 10px;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-secondary);
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 140ms ease, color 140ms ease, border-color 140ms ease;
+}
+
+.view-mode-btn:hover {
+  color: var(--text-primary);
+}
+
+.view-mode-btn.is-active {
+  background: var(--surface-elevated);
+  border-color: var(--plane-1);
+  color: var(--plane-1);
+}
+
+.view-mode-btn:focus-visible {
+  outline: 2px solid var(--plane-1);
+  outline-offset: 2px;
+}
+
+.spread-control.is-dimmed {
+  opacity: 0.4;
 }
 
 .plane-pills {
@@ -650,6 +712,169 @@ body {
 .tok-tag { color: var(--syn-tag); }
 .tok-attr { color: var(--syn-attr); }
 .tok-punct { color: var(--syn-punct); }
+
+/* Analyze Repository Modal (Clean Cyberpunk) */
+.analyze-trigger {
+  border-color: var(--plane-1);
+  color: var(--plane-1);
+  background: var(--surface-card);
+}
+
+.analyze-trigger:hover {
+  background: var(--surface-elevated);
+  color: var(--text-primary);
+}
+
+.repo-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: rgba(6, 9, 17, 0.72);
+  backdrop-filter: blur(6px);
+}
+
+.repo-modal {
+  width: 100%;
+  max-width: 540px;
+  padding: 20px 22px;
+  background: var(--surface-hud);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-hud);
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.repo-modal-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.repo-modal-title {
+  margin: 0;
+  font-size: 1.08rem;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.repo-modal-subtitle {
+  margin: 4px 0 0;
+  font-size: 0.84rem;
+  color: var(--text-secondary);
+}
+
+.repo-modal-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.repo-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.repo-field-label {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.repo-field-label code {
+  font-family: var(--font-mono);
+  color: var(--plane-1);
+}
+
+.repo-input {
+  width: 100%;
+  min-height: 42px;
+  padding: 8px 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-strong);
+  background: var(--surface-card);
+  color: var(--text-primary);
+  font-family: var(--font-mono);
+  font-size: 0.84rem;
+}
+
+.repo-input:focus {
+  outline: 2px solid var(--plane-1);
+  outline-offset: 1px;
+  border-color: var(--plane-1);
+}
+
+.repo-form-row {
+  display: flex;
+  align-items: flex-end;
+  gap: 10px;
+}
+
+.repo-field-ref {
+  flex: 1;
+}
+
+.repo-submit-btn {
+  min-width: 112px;
+  min-height: 42px;
+  border-color: var(--plane-1);
+  background: var(--surface-elevated);
+  color: var(--text-primary);
+}
+
+.repo-submit-btn:hover:not(:disabled) {
+  border-color: var(--plane-1);
+  color: var(--plane-1);
+}
+
+.repo-submit-btn:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+
+.repo-modal-status {
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-subtle);
+  background: var(--surface-card);
+  font-size: 0.82rem;
+  color: var(--text-secondary);
+}
+
+.repo-modal-status[data-tone="error"] {
+  border-color: var(--danger);
+  color: var(--danger);
+}
+
+.repo-presets {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.repo-presets-label {
+  font-size: 0.78rem;
+  color: var(--text-muted);
+}
+
+.repo-preset-chip {
+  min-height: 36px;
+  padding: 0 11px;
+  border-color: var(--border-subtle);
+  background: var(--surface-card);
+  font-family: var(--font-mono);
+  font-size: 0.76rem;
+}
 
 @media (max-width: 860px) {
   .top-hud {

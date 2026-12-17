@@ -36,7 +36,7 @@ CodeExplorer organizes a web app into **four parallel, semi-transparent planes**
 
 ## 3. Phased Roadmap
 
-1. **Phase 1: Interactive 2.5D Viewer + Bundled Demo Graph** *(Active)* — Zero-bundle Python 3 stdlib server + native ES modules + Clean Cyberpunk 2.5D Canvas engine + runnable Task & Notes demo app + verified `code-explorer.graph.json`.
-2. **Phase 2: Static AST Repo Analyzer** — CLI (`code-explorer analyze <dir>`) emitting `code-explorer.graph.json` for vanilla HTML/CSS/JS and React + Vite/TSX repos.
+1. **Phase 1: Interactive 2.5D Viewer + Bundled Demo Graph** *(Complete)* — Zero-bundle Python 3 stdlib server + native ES modules + Clean Cyberpunk 2.5D Canvas engine + runnable Task & Notes demo app + verified `code-explorer.graph.json`.
+2. **Phase 2: Static AST Repo Analyzer + GitHub Repo GUI** *(Complete)* — Pure Python stdlib static AST analyzer for vanilla HTML/CSS/JS, full-stack Python/Express, and React + Vite/TSX repos; CLI (`python3 -m code_explorer analyze`), `server.py --project`, hardened `codeload.github.com` fetcher, and in-viewer **Analyze Repo** GUI (`POST /api/analyze`).
 3. **Phase 3: Live Runtime Bridge** — Lightweight drop-in `bridge.js` + loopback HTTP/SSE streaming real `getBoundingClientRect()` layout and live click/route/`fetch()` pulses.
 4. **Phase 4: Simplicity Guardrails & Vibe-Coding Workflow** — Simplicity Report panel (high fan-out, orphan handlers/components) + **"Copy Simplification Prompt"** button generating concise refactor prompts for AI coding agents.

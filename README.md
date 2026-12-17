@@ -16,11 +16,19 @@ python3 server.py
 
 - **CodeExplorer Viewer**: `http://127.0.0.1:4173/`
 - **Live Bundled Demo App (PulseDeck)**: `http://127.0.0.1:4173/demo/`
-- **Load a custom graph file**:
+- **Analyze a GitHub repo or local folder in the GUI**:
+  Click **Analyze Repo** in the top HUD and paste any public GitHub URL (e.g. `https://github.com/mile357/heyJournal`), `owner/repo` shorthand, or local project directory path.
+- **Analyze from the CLI**:
   ```bash
+  # Emit code-explorer.graph.json for a GitHub repo or local folder
+  python3 -m code_explorer analyze https://github.com/mile357/heyJournal -o heyjournal.graph.json
+  python3 -m code_explorer analyze ./examples/demo-app -o demo.graph.json
+
+  # Or analyze and open directly in the 2.5D viewer
+  python3 server.py --project https://github.com/mile357/heyJournal
   python3 server.py --graph path/to/code-explorer.graph.json --port 4173
   ```
-  Or click **Load JSON** directly in the top HUD.
+  You can also click **Load JSON** directly in the top HUD.
 
 ---
 
@@ -28,8 +36,8 @@ python3 server.py
 
 - **Click any node** — Focus its upstream/downstream path across all 4 planes and open the crisp screen-aligned Code Inspector.
 - **Drag** — Orbit 2.5D camera · **Shift + Drag / Right-Drag** — Pan · **Scroll** — Zoom.
-- **`2.5D` / `Front` / `Side`** — Smooth camera presets (`R` resets to Isometric 2.5D).
-- **`1` `2` `3` `4`** — Toggle Planes 01–04 visibility · **Spread slider** — Adjust Z-axis plane spacing.
+- **`3D` / `2D`** — Toggle between 2.5D stacked layers (`R`) and adaptive 2D Exposé grid (`E`).
+- **`1` `2` `3` `4`** — Toggle Planes 01–04 visibility · **Spread slider** — Adjust Z-axis plane spacing · **`Direct`** — Filter dense hubs to 1–2 hop connections.
 - **`Esc`** — Clear focus & close inspector · **`◐`** — Toggle Dark (Clean Cyberpunk) / Light mode.
 
 ---
@@ -38,7 +46,8 @@ python3 server.py
 
 - [`docs/CONTRACTS.md`](docs/CONTRACTS.md) — Single source of truth for `code-explorer.graph.json`, REST APIs, security invariants, and module boundaries.
 - `code_explorer/schema.py` & `public/js/schema.js` — Canonical graph validator, cycle-safe traversal, and fan-out engine.
-- `code_explorer/server_app.py` & `server.py` — Zero-dependency Python stdlib HTTP server (`127.0.0.1` loopback, strict CSP, `no-store` APIs, path containment).
+- `code_explorer/analyzer/` — Zero-dependency Python static AST analyzer for vanilla HTML/CSS/ES modules, React/Vite/TSX, Python `ast` + Express backend routes, and hardened `codeload.github.com` archive fetching.
+- `code_explorer/server_app.py` & `server.py` — Zero-dependency Python stdlib HTTP server (`127.0.0.1` loopback, strict CSP, `no-store` APIs, `POST /api/analyze`, path containment).
 - `public/` — Zero-bundle native ES modules + Clean Cyberpunk CSS tokens + custom 2.5D Perspective Canvas engine.
 - `examples/demo-app/` & `data/demo-graph.json` — Real runnable 3-view Task & Notes app paired with a 100% source-verified graph fixture.
 

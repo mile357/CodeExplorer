@@ -185,7 +185,7 @@ export function computeFocusSubgraph(graph, focusId) {
   const nodes = graph?.nodes || [];
   const edges = graph?.edges || [];
   const nodeMap = new Map(nodes.map((n) => [n.id, n]));
-  const empty = { focusId, nodeIds: new Set(), edgeIds: new Set(), upstreamIds: new Set(), downstreamIds: new Set(), directUpstreamEdges: [], orderedDownstreamSteps: [] };
+  const empty = { focusId, nodeIds: new Set(), edgeIds: new Set(), edgeHops: new Map(), upstreamIds: new Set(), downstreamIds: new Set(), directUpstreamEdges: [], orderedDownstreamSteps: [] };
   if (!nodeMap.has(focusId)) return empty;
 
   const outgoing = new Map(nodes.map((n) => [n.id, []]));
@@ -201,6 +201,7 @@ export function computeFocusSubgraph(graph, focusId) {
 
   const downstreamIds = new Set();
   const downstreamEdges = new Set();
+  const edgeHops = new Map();
   const orderedSteps = [];
   const seenStepEdges = new Set();
   const visitedDown = new Set([focusId]);
@@ -210,10 +211,12 @@ export function computeFocusSubgraph(graph, focusId) {
     const [curr, hop] = downQueue.shift();
     for (const edge of outgoing.get(curr)) {
       downstreamEdges.add(edge.id);
+      const nextHop = hop + 1;
+      if (!edgeHops.has(edge.id) || nextHop < edgeHops.get(edge.id)) edgeHops.set(edge.id, nextHop);
       if (!seenStepEdges.has(edge.id)) {
         seenStepEdges.add(edge.id);
         orderedSteps.push({
-          hop: hop + 1,
+          hop: nextHop,
           edgeId: edge.id,
           from: curr,
           to: edge.to,
@@ -226,7 +229,7 @@ export function computeFocusSubgraph(graph, focusId) {
       if (edge.to !== focusId) downstreamIds.add(edge.to);
       if (!visitedDown.has(edge.to)) {
         visitedDown.add(edge.to);
-        downQueue.push([edge.to, hop + 1]);
+        downQueue.push([edge.to, nextHop]);
       }
     }
   }
@@ -234,15 +237,17 @@ export function computeFocusSubgraph(graph, focusId) {
   const upstreamIds = new Set();
   const upstreamEdges = new Set();
   const visitedUp = new Set([focusId]);
-  const upQueue = [focusId];
+  const upQueue = [[focusId, 0]];
   while (upQueue.length > 0) {
-    const curr = upQueue.shift();
+    const [curr, hop] = upQueue.shift();
     for (const edge of incoming.get(curr)) {
       upstreamEdges.add(edge.id);
+      const nextHop = hop + 1;
+      if (!edgeHops.has(edge.id) || nextHop < edgeHops.get(edge.id)) edgeHops.set(edge.id, nextHop);
       if (edge.from !== focusId) upstreamIds.add(edge.from);
       if (!visitedUp.has(edge.from)) {
         visitedUp.add(edge.from);
-        upQueue.push(edge.from);
+        upQueue.push([edge.from, nextHop]);
       }
     }
   }
@@ -251,6 +256,7 @@ export function computeFocusSubgraph(graph, focusId) {
     focusId,
     nodeIds: new Set([focusId, ...downstreamIds, ...upstreamIds]),
     edgeIds: new Set([...downstreamEdges, ...upstreamEdges]),
+    edgeHops,
     upstreamIds,
     downstreamIds,
     directUpstreamEdges: [...incoming.get(focusId)],

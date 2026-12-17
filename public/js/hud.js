@@ -5,19 +5,24 @@
 import { PLANE_DEFINITIONS } from "./schema.js";
 
 export function createHudController({
-  onSelectPreset,
+  onSelectViewMode,
   onTogglePlane,
   onSpreadChange,
   onToggleTheme,
+  onToggleDirectTrace,
   onUploadGraph,
+  onOpenRepoModal,
   onRetryLoad,
   onSelectHotspot,
 }) {
   const projectNameEl = document.getElementById("project-name");
-  const presetBtns = Array.from(document.querySelectorAll("[data-preset]"));
+  const modeBtns = Array.from(document.querySelectorAll("[data-view-mode]"));
   const planePillsEl = document.getElementById("plane-pills");
+  const spreadControl = document.getElementById("spread-control");
   const spreadSlider = document.getElementById("z-spread-slider");
   const themeToggleBtn = document.getElementById("theme-toggle");
+  const traceDepthBtn = document.getElementById("trace-depth-toggle");
+  const analyzeBtn = document.getElementById("analyze-repo-btn");
   const fileInput = document.getElementById("graph-file-input");
   const discoverCue = document.getElementById("discover-cue");
   const hotspotBtn = document.getElementById("cue-hotspot-btn");
@@ -58,12 +63,14 @@ export function createHudController({
     pillMap.set(plane.id, btn);
   }
 
-  for (const btn of presetBtns) {
-    btn.addEventListener("click", () => onSelectPreset(btn.dataset.preset));
+  for (const btn of modeBtns) {
+    btn.addEventListener("click", () => onSelectViewMode(btn.dataset.viewMode));
   }
 
   spreadSlider.addEventListener("input", () => onSpreadChange(parseFloat(spreadSlider.value)));
   themeToggleBtn.addEventListener("click", () => onToggleTheme());
+  traceDepthBtn?.addEventListener("click", () => onToggleDirectTrace?.());
+  analyzeBtn?.addEventListener("click", () => onOpenRepoModal?.());
   retryBtn.addEventListener("click", () => onRetryLoad());
 
   hotspotBtn.addEventListener("click", () => {
@@ -105,10 +112,14 @@ export function createHudController({
     }
   }
 
-  function setActivePreset(presetName) {
-    for (const btn of presetBtns) {
-      btn.classList.toggle("is-active", btn.dataset.preset === presetName);
+  function setActiveViewMode(mode) {
+    const resolved = mode === "2d" ? "2d" : "3d";
+    for (const btn of modeBtns) {
+      const active = btn.dataset.viewMode === resolved;
+      btn.classList.toggle("is-active", active);
+      btn.setAttribute("aria-pressed", String(active));
     }
+    spreadControl?.classList.toggle("is-dimmed", resolved === "2d");
   }
 
   function setVisiblePlanes(visibleSet) {
@@ -132,11 +143,18 @@ export function createHudController({
     statusBanner.classList.add("is-hidden");
   }
 
+  function setDirectTrace(isDirect) {
+    if (!traceDepthBtn) return;
+    traceDepthBtn.classList.toggle("is-active", Boolean(isDirect));
+    traceDepthBtn.setAttribute("aria-pressed", String(Boolean(isDirect)));
+  }
+
   return {
     setProjectName,
     setHotspot,
-    setActivePreset,
+    setActiveViewMode,
     setVisiblePlanes,
+    setDirectTrace,
     setDiscoverCueVisible,
     showError,
     clearError,
