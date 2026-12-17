@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>CodeExplorer — 2.5D Codebase Explorer</title>
+  <link rel="stylesheet" href="/css/tokens.css?v=3">
+  <link rel="stylesheet" href="/css/app.css?v=3">
+</head>
+<body>
+  <div class="app-viewport" id="app-viewport">
+    <canvas id="explorer-canvas" aria-label="2.5D interactive codebase layers"></canvas>
+
+    <header class="top-hud" aria-label="Explorer controls">
+      <div class="hud-brand">
+        <span class="brand-mark" aria-hidden="true"></span>
+        <span class="brand-name">CodeExplorer</span>
+        <span class="project-pill" id="project-name">Loading…</span>
+      </div>
+
+      <nav class="preset-group" aria-label="Camera views">
+        <button type="button" class="hud-btn is-active" data-preset="isometric" title="Isometric 2.5D view (R)">2.5D</button>
+        <button type="button" class="hud-btn" data-preset="front" title="Flat Front UI wireframe view">Front</button>
+        <button type="button" class="hud-btn" data-preset="side" title="Side Z-stack profile">Side</button>
+        <button type="button" class="hud-btn" data-preset="expose" title="Side-by-side Exposé view (E)">Exposé</button>
+      </nav>
+
+      <div class="hud-actions">
+        <a class="hud-btn hud-link" href="/demo/" target="_blank" rel="noopener noreferrer" title="Open live PulseDeck demo app">Demo App ↗</a>
+        <label class="hud-btn file-trigger" title="Load a local code-explorer.graph.json file">
+          <span>Load JSON</span>
+          <input type="file" id="graph-file-input" accept="application/json,.json" hidden>
+        </label>
+        <button type="button" class="hud-btn icon-btn" id="theme-toggle" title="Toggle Dark / Light theme" aria-label="Toggle Dark or Light theme">◐</button>
+      </div>
+    </header>
+
+    <div class="status-banner is-hidden" id="status-banner" role="alert">
+      <span id="status-banner-text"></span>
+      <button type="button" class="hud-btn" id="status-retry-btn">Retry</button>
+    </div>
+
+    <div class="discover-cue" id="discover-cue">
+      <span>Hover UI controls to preview · Drag orbit · Shift-drag pan ·</span>
+      <button type="button" class="cue-hotspot-btn is-hidden" id="cue-hotspot-btn">Inspect hotspot</button>
+    </div>
+
+    <div class="legend-popover is-hidden" id="legend-popover" role="region" aria-label="Visual grammar legend">
+      <div class="legend-item"><span class="legend-line is-solid"></span><span>Sync call / mutation</span></div>
+      <div class="legend-item"><span class="legend-line is-dashed"></span><span>Async I/O / API</span></div>
+      <div class="legend-item"><span class="legend-line is-dotted"></span><span>Passive read / style</span></div>
+      <div class="legend-item"><span class="legend-box is-orphan"></span><span>Unused / orphan code</span></div>
+      <div class="legend-item"><span class="legend-box is-amber"></span><span>High coupling (6+ files)</span></div>
+    </div>
+
+    <footer class="plane-dock" aria-label="Plane visibility and spacing">
+      <div class="plane-pills" id="plane-pills" role="group" aria-label="Toggle code planes"></div>
+      <div class="dock-divider" aria-hidden="true"></div>
+      <label class="spread-control" for="z-spread-slider">
+        <span class="spread-label">Spread</span>
+        <input type="range" id="z-spread-slider" min="0.8" max="2.6" step="0.05" value="1.55" aria-label="Plane Z-axis spacing">
+      </label>
+      <div class="dock-divider" aria-hidden="true"></div>
+      <button type="button" class="hud-btn legend-toggle" id="legend-toggle" aria-expanded="false" title="Show wire & badge legend">Key</button>
+    </footer>
+
+    <aside class="code-inspector is-closed" id="code-inspector" aria-label="Code Inspector" aria-hidden="true">
+      <div class="inspector-header">
+        <div class="inspector-identity">
+          <span class="plane-badge" id="inspector-plane-badge">01 // UI</span>
+          <span class="kind-chip" id="inspector-kind">button</span>
+        </div>
+        <div class="inspector-header-actions">
+          <button type="button" class="hud-btn copy-trace-btn" id="inspector-copy-trace" title="Copy markdown execution trace & affected files">Copy Trace</button>
+          <button type="button" class="hud-btn icon-btn" id="inspector-close" title="Close inspector (Esc)" aria-label="Close code inspector">✕</button>
+        </div>
+      </div>
+
+      <div class="inspector-title-band">
+        <h2 class="inspector-title" id="inspector-title">Select a node</h2>
+        <div class="inspector-file" id="inspector-file"></div>
+      </div>
+
+      <div class="inspector-fanout-band" id="inspector-fanout-band">
+        <div class="fanout-badge" id="inspector-fanout-badge"></div>
+        <div class="blast-radius-line is-hidden" id="inspector-blast-radius"></div>
+        <div class="arch-meta-row" id="inspector-arch-meta"></div>
+        <p class="inspector-summary" id="inspector-summary"></p>
+      </div>
+
+      <section class="inspector-section" aria-label="Execution trace">
+        <h3 class="section-heading">Execution Trace</h3>
+        <div class="flow-groups" id="inspector-flow-groups"></div>
+      </section>
+
+      <section class="inspector-section inspector-code-section" aria-label="Source snippet">
+        <div class="code-section-bar">
+          <h3 class="section-heading">Source Snippet</h3>
+          <span class="line-range-pill" id="inspector-lines"></span>
+        </div>
+        <div class="code-frame" id="inspector-code"></div>
+      </section>
+    </aside>
+  </div>
+
+  <script type="module" src="/js/main.js?v=3"></script>
+</body>
+</html>

@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>PulseDeck — Task &amp; Notes Demo App</title>
+  <link rel="stylesheet" href="styles.css?v=3">
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar" id="nav-bar">
+      <div class="brand">PulseDeck</div>
+      <nav class="nav-links" aria-label="Workspace views">
+        <button type="button" class="nav-link is-active" data-route="tasks">Tasks</button>
+        <button type="button" class="nav-link" data-route="notes">Notes</button>
+        <button type="button" class="nav-link" data-route="settings">Settings</button>
+      </nav>
+      <div class="sync-toolbar" id="sync-toolbar">
+        <button type="button" class="btn-sync" id="sync-export-btn">Sync &amp; Export All</button>
+      </div>
+    </header>
+
+    <main class="workspace">
+      <section class="panel" id="view-tasks">
+        <form class="task-form" id="task-form">
+          <input type="text" id="task-input" placeholder="Add a quick task..." autocomplete="off">
+          <button type="submit" class="btn-primary" id="save-task-btn">Save Task</button>
+        </form>
+        <div class="task-list" id="task-list" aria-live="polite"></div>
+      </section>
+
+      <section class="panel is-hidden" id="view-notes">
+        <div class="note-card">
+          <h2>Field Notes</h2>
+          <p id="note-summary">Keep architecture small enough to trace in one glance.</p>
+          <button type="button" class="btn-secondary" id="add-note-btn">Append Note</button>
+        </div>
+      </section>
+
+      <section class="panel is-hidden" id="view-settings">
+        <div class="note-card">
+          <h2>Workspace Status</h2>
+          <p id="sync-status">Ready for local sync.</p>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <script type="module" src="app.js?v=3"></script>
+</body>
+</html>

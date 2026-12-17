@@ -1,0 +1,94 @@
+:root {
+  --bg: #0b101b;
+  --surface: #131b2c;
+  --border: #26344f;
+  --text: #e2e8f0;
+  --muted: #94a3b8;
+  --accent: #22d3ee;
+  --warn: #f59e0b;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  font-family: ui-sans-serif, system-ui, -apple-system, sans-serif;
+  background: var(--bg);
+  color: var(--text);
+}
+
+.app-shell {
+  max-width: 960px;
+  margin: 0 auto;
+  padding: 24px;
+}
+
+.topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 14px 18px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+
+.brand { font-weight: 700; letter-spacing: 0.04em; color: var(--accent); }
+.nav-links { display: flex; gap: 8px; }
+
+.nav-link, .btn-primary, .btn-secondary, .btn-sync {
+  min-height: 40px;
+  padding: 8px 14px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: transparent;
+  color: var(--text);
+  cursor: pointer;
+}
+
+.nav-link.is-active, .btn-primary {
+  background: #164e63;
+  border-color: var(--accent);
+}
+
+.btn-sync {
+  border-color: var(--warn);
+  color: #fde68a;
+}
+
+.workspace { margin-top: 20px; }
+.panel.is-hidden { display: none; }
+
+.task-form {
+  display: flex;
+  gap: 10px;
+  margin-bottom: 16px;
+}
+
+.task-form input {
+  flex: 1;
+  min-height: 42px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+}
+
+.task-card, .note-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 16px;
+  margin-bottom: 10px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+
+.task-card.is-done span {
+  text-decoration: line-through;
+  color: var(--muted);
+}

@@ -1,0 +1,769 @@
+{
+  "version": "0.2.0",
+  "projectName": "PulseDeck (demo-app)",
+  "viewport": {
+    "width": 1200,
+    "height": 720
+  },
+  "uiShell": {
+    "brand": "PulseDeck",
+    "url": "localhost:4173/demo/",
+    "defaultView": "tasks",
+    "views": [
+      {
+        "id": "tasks",
+        "label": "Tasks"
+      },
+      {
+        "id": "notes",
+        "label": "Notes"
+      },
+      {
+        "id": "settings",
+        "label": "Settings"
+      }
+    ]
+  },
+  "nodes": [
+    {
+      "id": "ui:nav-tabs",
+      "plane": 1,
+      "kind": "nav",
+      "label": "View Tabs",
+      "view": "shared",
+      "boundary": "browser",
+      "filePath": "index.html",
+      "lineStart": 13,
+      "lineEnd": 17,
+      "codeSnippet": "      <nav class=\"nav-links\" aria-label=\"Workspace views\">\n        <button type=\"button\" class=\"nav-link is-active\" data-route=\"tasks\">Tasks</button>\n        <button type=\"button\" class=\"nav-link\" data-route=\"notes\">Notes</button>\n        <button type=\"button\" class=\"nav-link\" data-route=\"settings\">Settings</button>\n      </nav>",
+      "summary": "Switches active workspace view between Tasks, Notes, and Settings.",
+      "bounds": {
+        "x": 330,
+        "y": 78,
+        "w": 380,
+        "h": 62
+      },
+      "uiMeta": {
+        "widget": "nav",
+        "tabs": [
+          {
+            "id": "tasks",
+            "label": "Tasks"
+          },
+          {
+            "id": "notes",
+            "label": "Notes"
+          },
+          {
+            "id": "settings",
+            "label": "Settings"
+          }
+        ]
+      }
+    },
+    {
+      "id": "ui:sync-export",
+      "plane": 1,
+      "kind": "button",
+      "label": "Sync & Export All",
+      "view": "shared",
+      "boundary": "browser",
+      "filePath": "index.html",
+      "lineStart": 18,
+      "lineEnd": 20,
+      "codeSnippet": "      <div class=\"sync-toolbar\" id=\"sync-toolbar\">\n        <button type=\"button\" class=\"btn-sync\" id=\"sync-export-btn\">Sync &amp; Export All</button>\n      </div>",
+      "summary": "Bulk action button that reads both stores, calls two APIs, mutates three stores, updates Settings status, and re-renders tasks.",
+      "bounds": {
+        "x": 830,
+        "y": 78,
+        "w": 276,
+        "h": 62
+      },
+      "uiMeta": {
+        "widget": "button",
+        "variant": "warn",
+        "buttonText": "Sync & Export All"
+      }
+    },
+    {
+      "id": "ui:task-form",
+      "plane": 1,
+      "kind": "form",
+      "label": "Task Input + Save",
+      "view": "tasks",
+      "boundary": "browser",
+      "filePath": "index.html",
+      "lineStart": 25,
+      "lineEnd": 28,
+      "codeSnippet": "        <form class=\"task-form\" id=\"task-form\">\n          <input type=\"text\" id=\"task-input\" placeholder=\"Add a quick task...\" autocomplete=\"off\">\n          <button type=\"submit\" class=\"btn-primary\" id=\"save-task-btn\">Save Task</button>\n        </form>",
+      "summary": "Captures a new task title, saves to tasks[], posts to the mock API, and triggers TaskList re-render.",
+      "bounds": {
+        "x": 94,
+        "y": 192,
+        "w": 1012,
+        "h": 76
+      },
+      "uiMeta": {
+        "widget": "input-action",
+        "placeholder": "Add a quick task...",
+        "buttonText": "Save Task"
+      }
+    },
+    {
+      "id": "ui:task-toggle",
+      "plane": 1,
+      "kind": "button",
+      "label": "Done Button",
+      "view": "tasks",
+      "boundary": "browser",
+      "filePath": "components/task-list.js",
+      "lineStart": 13,
+      "lineEnd": 20,
+      "codeSnippet": "      const toggleBtn = document.createElement(\"button\");\n      toggleBtn.type = \"button\";\n      toggleBtn.className = \"btn-secondary\";\n      toggleBtn.textContent = task.done ? \"Undo\" : \"Done\";\n      toggleBtn.addEventListener(\"click\", async () => {\n        await toggleTask(task.id);\n        render();\n      });",
+      "summary": "Toggles a task card between Done and Undo, then patches the mock API.",
+      "bounds": {
+        "x": 790,
+        "y": 424,
+        "w": 136,
+        "h": 54
+      },
+      "uiMeta": {
+        "widget": "inline-btn",
+        "buttonText": "Done",
+        "rowIndex": 1,
+        "rowTitle": "Trace high fan-out sync button",
+        "rowDone": false
+      }
+    },
+    {
+      "id": "ui:task-delete",
+      "plane": 1,
+      "kind": "button",
+      "label": "Delete Button",
+      "view": "tasks",
+      "boundary": "browser",
+      "filePath": "components/task-list.js",
+      "lineStart": 25,
+      "lineEnd": 32,
+      "codeSnippet": "      const deleteBtn = document.createElement(\"button\");\n      deleteBtn.type = \"button\";\n      deleteBtn.className = \"btn-secondary\";\n      deleteBtn.textContent = \"Delete\";\n      deleteBtn.addEventListener(\"click\", () => {\n        removeTask(task.id);\n        render();\n      });",
+      "summary": "Deletes a task from local memory only (never calls an API) and re-renders the list.",
+      "bounds": {
+        "x": 944,
+        "y": 424,
+        "w": 144,
+        "h": 54
+      },
+      "uiMeta": {
+        "widget": "inline-btn",
+        "buttonText": "Delete",
+        "rowIndex": 1,
+        "rowTitle": "Trace high fan-out sync button",
+        "rowDone": false
+      }
+    },
+    {
+      "id": "ui:append-note",
+      "plane": 1,
+      "kind": "button",
+      "label": "Append Note",
+      "view": "notes",
+      "boundary": "browser",
+      "filePath": "index.html",
+      "lineStart": 33,
+      "lineEnd": 37,
+      "codeSnippet": "        <div class=\"note-card\">\n          <h2>Field Notes</h2>\n          <p id=\"note-summary\">Keep architecture small enough to trace in one glance.</p>\n          <button type=\"button\" class=\"btn-secondary\" id=\"add-note-btn\">Append Note</button>\n        </div>",
+      "summary": "Appends a quick field note to the in-memory notes[] store.",
+      "bounds": {
+        "x": 94,
+        "y": 196,
+        "w": 1012,
+        "h": 176
+      },
+      "uiMeta": {
+        "widget": "card-action",
+        "heading": "Field Notes",
+        "body": "Keep architecture small enough to trace in one glance.",
+        "buttonText": "Append Note"
+      }
+    },
+    {
+      "id": "ui:sync-status",
+      "plane": 1,
+      "kind": "status",
+      "label": "Workspace Status",
+      "view": "settings",
+      "boundary": "browser",
+      "filePath": "index.html",
+      "lineStart": 40,
+      "lineEnd": 45,
+      "codeSnippet": "      <section class=\"panel is-hidden\" id=\"view-settings\">\n        <div class=\"note-card\">\n          <h2>Workspace Status</h2>\n          <p id=\"sync-status\">Ready for local sync.</p>\n        </div>\n      </section>",
+      "summary": "Status readout inside the hidden Settings view \u2014 mutated directly by SyncToolbar.",
+      "bounds": {
+        "x": 94,
+        "y": 196,
+        "w": 1012,
+        "h": 154
+      },
+      "uiMeta": {
+        "widget": "status-card",
+        "heading": "Workspace Status",
+        "body": "Ready for local sync."
+      }
+    },
+    {
+      "id": "comp:nav-bar",
+      "plane": 2,
+      "kind": "component",
+      "label": "mountNavBar",
+      "boundary": "browser",
+      "filePath": "components/nav-bar.js",
+      "lineStart": 1,
+      "lineEnd": 11,
+      "codeSnippet": "export function mountNavBar(onNavigate) {\n  const nav = document.getElementById(\"nav-bar\");\n  if (!nav) return;\n\n  nav.querySelectorAll(\".nav-link\").forEach((button) => {\n    button.addEventListener(\"click\", () => {\n      const route = button.dataset.route || \"tasks\";\n      onNavigate(route);\n    });\n  });\n}",
+      "summary": "Listens for tab clicks and invokes navigateToView(route)."
+    },
+    {
+      "id": "comp:task-form",
+      "plane": 2,
+      "kind": "component",
+      "label": "mountTaskForm",
+      "async": true,
+      "boundary": "browser",
+      "filePath": "components/task-form.js",
+      "lineStart": 3,
+      "lineEnd": 16,
+      "codeSnippet": "export function mountTaskForm(onTasksChanged) {\n  const form = document.getElementById(\"task-form\");\n  const input = document.getElementById(\"task-input\");\n  if (!form || !input) return;\n\n  form.addEventListener(\"submit\", async (event) => {\n    event.preventDefault();\n    const title = input.value.trim();\n    if (!title) return;\n    await addTask(title);\n    input.value = \"\";\n    onTasksChanged();\n  });\n}",
+      "summary": "Handles submit, awaits addTask(title), clears input, and triggers TaskList refresh."
+    },
+    {
+      "id": "comp:task-list",
+      "plane": 2,
+      "kind": "component",
+      "label": "mountTaskList",
+      "boundary": "browser",
+      "filePath": "components/task-list.js",
+      "lineStart": 3,
+      "lineEnd": 12,
+      "codeSnippet": "export function mountTaskList() {\n  const container = document.getElementById(\"task-list\");\n\n  function render() {\n    if (!container) return;\n    container.replaceChildren();\n    for (const task of getTasks()) {\n      const card = document.createElement(\"div\");\n      card.className = `task-card${task.done ? \" is-done\" : \"\"}`;\n",
+      "summary": "Reads tasks[] and re-renders task card DOM nodes with Done and Delete controls."
+    },
+    {
+      "id": "comp:sync-toolbar",
+      "plane": 2,
+      "kind": "component",
+      "label": "mountSyncToolbar",
+      "async": true,
+      "boundary": "browser",
+      "filePath": "components/sync-toolbar.js",
+      "lineStart": 6,
+      "lineEnd": 21,
+      "codeSnippet": "export function mountSyncToolbar(onTasksChanged) {\n  const button = document.getElementById(\"sync-export-btn\");\n  const status = document.getElementById(\"sync-status\");\n  if (!button) return;\n\n  button.addEventListener(\"click\", async () => {\n    const payload = { tasks: getTasks(), notes: getNotes() };\n    await syncWorkspace(payload);\n    await exportBundle(payload);\n    markAllSynced();\n    markNotesExported();\n    recordAuditEvent(\"sync_and_export\", payload.tasks.length);\n    if (status) status.textContent = \"Synced & exported all records.\";\n    onTasksChanged();\n  });\n}",
+      "summary": "High-coupling orchestrator: reads 2 stores, awaits 2 APIs, mutates 3 stores + Settings DOM, and refreshes TaskList."
+    },
+    {
+      "id": "style:sync-btn",
+      "plane": 2,
+      "kind": "style",
+      "label": ".btn-sync",
+      "boundary": "browser",
+      "filePath": "styles.css",
+      "lineStart": 55,
+      "lineEnd": 58,
+      "codeSnippet": ".btn-sync {\n  border-color: var(--warn);\n  color: #fde68a;\n}",
+      "summary": "Warning border and amber text styling for the bulk sync button."
+    },
+    {
+      "id": "comp:notes-panel",
+      "plane": 2,
+      "kind": "component",
+      "label": "mountNotesPanel",
+      "boundary": "browser",
+      "filePath": "app.js",
+      "lineStart": 20,
+      "lineEnd": 28,
+      "codeSnippet": "function mountNotesPanel() {\n  const btn = document.getElementById(\"add-note-btn\");\n  const summary = document.getElementById(\"note-summary\");\n  if (!btn || !summary) return;\n  btn.addEventListener(\"click\", () => {\n    appendNote(`Quick note #${getNotes().length + 1}`);\n    summary.textContent = `${getNotes().length} notes saved locally.`;\n  });\n}",
+      "summary": "Appends a note on click and updates #note-summary from notes[]."
+    },
+    {
+      "id": "comp:legacy-banner",
+      "plane": 2,
+      "kind": "component",
+      "label": "renderLegacyBanner",
+      "boundary": "browser",
+      "filePath": "components/legacy-banner.js",
+      "lineStart": 1,
+      "lineEnd": 7,
+      "codeSnippet": "// Orphaned legacy component kept as an example of dead UI code.\nexport function renderLegacyBanner(message) {\n  const banner = document.createElement(\"div\");\n  banner.className = \"legacy-banner\";\n  banner.textContent = message;\n  return banner;\n}",
+      "summary": "Unused legacy component with zero references anywhere in the app."
+    },
+    {
+      "id": "store:tasks",
+      "plane": 3,
+      "kind": "store",
+      "label": "tasks[] Store",
+      "boundary": "browser",
+      "persistence": "memory",
+      "filePath": "state/task-store.js",
+      "lineStart": 3,
+      "lineEnd": 6,
+      "codeSnippet": "const tasks = [\n  { id: \"t1\", title: \"Wire up 2.5D layer planes\", done: true, synced: true },\n  { id: \"t2\", title: \"Trace high fan-out sync button\", done: false, synced: false },\n];",
+      "summary": "Shared in-memory task array (lost on reload). Read by TaskList & SyncToolbar; mutated by 4 handlers."
+    },
+    {
+      "id": "logic:add-task",
+      "plane": 3,
+      "kind": "state",
+      "label": "addTask",
+      "async": true,
+      "boundary": "browser",
+      "persistence": "memory",
+      "filePath": "state/task-store.js",
+      "lineStart": 12,
+      "lineEnd": 17,
+      "codeSnippet": "export async function addTask(title) {\n  const item = { id: `t${Date.now()}`, title, done: false, synced: false };\n  tasks.push(item);\n  await createTask(item);\n  return item;\n}",
+      "summary": "Pushes a task into tasks[] before awaiting createTask() (no error rollback)."
+    },
+    {
+      "id": "logic:toggle-task",
+      "plane": 3,
+      "kind": "state",
+      "label": "toggleTask",
+      "async": true,
+      "boundary": "browser",
+      "persistence": "memory",
+      "filePath": "state/task-store.js",
+      "lineStart": 19,
+      "lineEnd": 25,
+      "codeSnippet": "export async function toggleTask(id) {\n  const item = tasks.find((t) => t.id === id);\n  if (!item) return null;\n  item.done = !item.done;\n  await patchTask(item.id, { done: item.done });\n  return item;\n}",
+      "summary": "Flips task.done in tasks[] before awaiting patchTask()."
+    },
+    {
+      "id": "logic:remove-task",
+      "plane": 3,
+      "kind": "state",
+      "label": "removeTask",
+      "boundary": "browser",
+      "persistence": "memory",
+      "filePath": "state/task-store.js",
+      "lineStart": 27,
+      "lineEnd": 30,
+      "codeSnippet": "export function removeTask(id) {\n  const index = tasks.findIndex((t) => t.id === id);\n  if (index >= 0) tasks.splice(index, 1);\n}",
+      "summary": "Splices a task out of in-memory tasks[] (local-only; never synced to API)."
+    },
+    {
+      "id": "logic:mark-synced",
+      "plane": 3,
+      "kind": "state",
+      "label": "markAllSynced",
+      "boundary": "browser",
+      "persistence": "memory",
+      "filePath": "state/task-store.js",
+      "lineStart": 32,
+      "lineEnd": 34,
+      "codeSnippet": "export function markAllSynced() {\n  for (const item of tasks) item.synced = true;\n}",
+      "summary": "Marks every record in tasks[] as synced."
+    },
+    {
+      "id": "store:notes",
+      "plane": 3,
+      "kind": "store",
+      "label": "notes[] Store",
+      "boundary": "browser",
+      "persistence": "memory",
+      "filePath": "state/note-store.js",
+      "lineStart": 1,
+      "lineEnd": 3,
+      "codeSnippet": "const notes = [\n  { id: \"n1\", text: \"Keep flows shallow and easy to trace.\", exported: false },\n];",
+      "summary": "Shared in-memory notes array (lost on reload). Shared by Notes panel and SyncToolbar."
+    },
+    {
+      "id": "logic:append-note",
+      "plane": 3,
+      "kind": "state",
+      "label": "appendNote",
+      "boundary": "browser",
+      "persistence": "memory",
+      "filePath": "state/note-store.js",
+      "lineStart": 9,
+      "lineEnd": 13,
+      "codeSnippet": "export function appendNote(text) {\n  const note = { id: `n${Date.now()}`, text, exported: false };\n  notes.push(note);\n  return note;\n}",
+      "summary": "Appends a note entry to in-memory notes[]."
+    },
+    {
+      "id": "logic:mark-exported",
+      "plane": 3,
+      "kind": "state",
+      "label": "markNotesExported",
+      "boundary": "browser",
+      "persistence": "memory",
+      "filePath": "state/note-store.js",
+      "lineStart": 15,
+      "lineEnd": 17,
+      "codeSnippet": "export function markNotesExported() {\n  for (const note of notes) note.exported = true;\n}",
+      "summary": "Flags every record in notes[] as exported."
+    },
+    {
+      "id": "store:audit",
+      "plane": 3,
+      "kind": "store",
+      "label": "auditLog[]",
+      "boundary": "browser",
+      "persistence": "memory",
+      "filePath": "state/audit-log.js",
+      "lineStart": 1,
+      "lineEnd": 1,
+      "codeSnippet": "const entries = [];",
+      "summary": "In-memory audit trail array (lost on reload)."
+    },
+    {
+      "id": "logic:record-audit",
+      "plane": 3,
+      "kind": "handler",
+      "label": "recordAuditEvent",
+      "boundary": "browser",
+      "persistence": "memory",
+      "filePath": "state/audit-log.js",
+      "lineStart": 3,
+      "lineEnd": 7,
+      "codeSnippet": "export function recordAuditEvent(action, itemCount) {\n  const record = { action, itemCount, at: new Date().toISOString() };\n  entries.push(record);\n  return record;\n}",
+      "summary": "Appends a timestamped sync telemetry entry into auditLog[]."
+    },
+    {
+      "id": "route:workspace-views",
+      "plane": 4,
+      "kind": "route",
+      "label": "navigateToView",
+      "boundary": "browser",
+      "filePath": "app.js",
+      "lineStart": 9,
+      "lineEnd": 18,
+      "codeSnippet": "export function navigateToView(route) {\n  const target = VIEWS.includes(route) ? route : \"tasks\";\n  for (const name of VIEWS) {\n    const el = document.getElementById(`view-${name}`);\n    if (el) el.classList.toggle(\"is-hidden\", name !== target);\n  }\n  document.querySelectorAll(\".nav-link\").forEach((btn) => {\n    btn.classList.toggle(\"is-active\", btn.dataset.route === target);\n  });\n}",
+      "summary": "In-browser DOM class toggle switching #view-tasks, #view-notes, and #view-settings (no network call)."
+    },
+    {
+      "id": "api:create-task",
+      "plane": 4,
+      "kind": "endpoint",
+      "label": "POST /api/tasks",
+      "async": true,
+      "boundary": "mock",
+      "persistence": "mock",
+      "filePath": "api/client.js",
+      "lineStart": 1,
+      "lineEnd": 3,
+      "codeSnippet": "export async function createTask(task) {\n  return Promise.resolve({ ok: true, endpoint: \"POST /api/tasks\", data: task });\n}",
+      "summary": "Mock WRITE endpoint stub (Promise.resolve) simulating task creation over network."
+    },
+    {
+      "id": "api:patch-task",
+      "plane": 4,
+      "kind": "endpoint",
+      "label": "PATCH /api/tasks/:id",
+      "async": true,
+      "boundary": "mock",
+      "persistence": "mock",
+      "filePath": "api/client.js",
+      "lineStart": 5,
+      "lineEnd": 7,
+      "codeSnippet": "export async function patchTask(id, patch) {\n  return Promise.resolve({ ok: true, endpoint: `PATCH /api/tasks/${id}`, data: patch });\n}",
+      "summary": "Mock WRITE endpoint stub simulating task completion toggle."
+    },
+    {
+      "id": "api:sync-workspace",
+      "plane": 4,
+      "kind": "endpoint",
+      "label": "POST /api/sync",
+      "async": true,
+      "boundary": "mock",
+      "persistence": "mock",
+      "filePath": "api/client.js",
+      "lineStart": 9,
+      "lineEnd": 11,
+      "codeSnippet": "export async function syncWorkspace(payload) {\n  return Promise.resolve({ ok: true, endpoint: \"POST /api/sync\", count: payload.tasks.length });\n}",
+      "summary": "Mock WRITE endpoint receiving bulk { tasks, notes } workspace payload."
+    },
+    {
+      "id": "api:export-bundle",
+      "plane": 4,
+      "kind": "endpoint",
+      "label": "GET /api/export",
+      "async": true,
+      "boundary": "mock",
+      "persistence": "mock",
+      "filePath": "api/client.js",
+      "lineStart": 13,
+      "lineEnd": 15,
+      "codeSnippet": "export async function exportBundle(payload) {\n  return Promise.resolve({ ok: true, endpoint: \"GET /api/export\", bytes: JSON.stringify(payload).length });\n}",
+      "summary": "Mock READ/export stub taking full { tasks, notes } payload (architecture smell: payload on GET)."
+    }
+  ],
+  "edges": [
+    {
+      "id": "e:nav-trigger",
+      "from": "ui:nav-tabs",
+      "to": "comp:nav-bar",
+      "kind": "triggers",
+      "order": 1,
+      "dataLabel": "click"
+    },
+    {
+      "id": "e:nav-route",
+      "from": "comp:nav-bar",
+      "to": "route:workspace-views",
+      "kind": "navigates",
+      "order": 1,
+      "dataLabel": "route"
+    },
+    {
+      "id": "e:form-trigger",
+      "from": "ui:task-form",
+      "to": "comp:task-form",
+      "kind": "triggers",
+      "order": 1,
+      "dataLabel": "submit(title)"
+    },
+    {
+      "id": "e:form-add",
+      "from": "comp:task-form",
+      "to": "logic:add-task",
+      "kind": "handles",
+      "order": 1,
+      "dataLabel": "title",
+      "async": true
+    },
+    {
+      "id": "e:form-rerender",
+      "from": "comp:task-form",
+      "to": "comp:task-list",
+      "kind": "triggers",
+      "order": 2,
+      "dataLabel": "onTasksChanged()"
+    },
+    {
+      "id": "e:add-store",
+      "from": "logic:add-task",
+      "to": "store:tasks",
+      "kind": "mutates",
+      "order": 1,
+      "dataLabel": "push(item)"
+    },
+    {
+      "id": "e:add-api",
+      "from": "logic:add-task",
+      "to": "api:create-task",
+      "kind": "fetches",
+      "order": 2,
+      "dataLabel": "item",
+      "async": true
+    },
+    {
+      "id": "e:list-reads",
+      "from": "comp:task-list",
+      "to": "store:tasks",
+      "kind": "reads",
+      "order": 1,
+      "dataLabel": "getTasks()"
+    },
+    {
+      "id": "e:toggle-store",
+      "from": "logic:toggle-task",
+      "to": "store:tasks",
+      "kind": "mutates",
+      "order": 1,
+      "dataLabel": "task.done"
+    },
+    {
+      "id": "e:toggle-api",
+      "from": "logic:toggle-task",
+      "to": "api:patch-task",
+      "kind": "fetches",
+      "order": 2,
+      "dataLabel": "{ done }",
+      "async": true
+    },
+    {
+      "id": "e:del-store",
+      "from": "logic:remove-task",
+      "to": "store:tasks",
+      "kind": "mutates",
+      "order": 1,
+      "dataLabel": "splice(id)"
+    },
+    {
+      "id": "e:note-trigger",
+      "from": "ui:append-note",
+      "to": "comp:notes-panel",
+      "kind": "triggers",
+      "order": 1,
+      "dataLabel": "click"
+    },
+    {
+      "id": "e:note-add",
+      "from": "comp:notes-panel",
+      "to": "logic:append-note",
+      "kind": "handles",
+      "order": 1,
+      "dataLabel": "text"
+    },
+    {
+      "id": "e:note-reads",
+      "from": "comp:notes-panel",
+      "to": "store:notes",
+      "kind": "reads",
+      "order": 2,
+      "dataLabel": "getNotes()"
+    },
+    {
+      "id": "e:note-store",
+      "from": "logic:append-note",
+      "to": "store:notes",
+      "kind": "mutates",
+      "order": 1,
+      "dataLabel": "push(note)"
+    },
+    {
+      "id": "e:sync-trigger",
+      "from": "ui:sync-export",
+      "to": "comp:sync-toolbar",
+      "kind": "triggers",
+      "order": 1,
+      "dataLabel": "click"
+    },
+    {
+      "id": "e:sync-style",
+      "from": "ui:sync-export",
+      "to": "style:sync-btn",
+      "kind": "styles",
+      "order": 2
+    },
+    {
+      "id": "e:sync-read-tasks",
+      "from": "comp:sync-toolbar",
+      "to": "store:tasks",
+      "kind": "reads",
+      "order": 1,
+      "dataLabel": "getTasks()"
+    },
+    {
+      "id": "e:sync-read-notes",
+      "from": "comp:sync-toolbar",
+      "to": "store:notes",
+      "kind": "reads",
+      "order": 2,
+      "dataLabel": "getNotes()"
+    },
+    {
+      "id": "e:sync-api",
+      "from": "comp:sync-toolbar",
+      "to": "api:sync-workspace",
+      "kind": "fetches",
+      "order": 3,
+      "dataLabel": "{ tasks, notes }",
+      "async": true
+    },
+    {
+      "id": "e:sync-export-api",
+      "from": "comp:sync-toolbar",
+      "to": "api:export-bundle",
+      "kind": "fetches",
+      "order": 4,
+      "dataLabel": "{ tasks, notes }",
+      "async": true
+    },
+    {
+      "id": "e:sync-tasks",
+      "from": "comp:sync-toolbar",
+      "to": "logic:mark-synced",
+      "kind": "handles",
+      "order": 5
+    },
+    {
+      "id": "e:sync-notes",
+      "from": "comp:sync-toolbar",
+      "to": "logic:mark-exported",
+      "kind": "handles",
+      "order": 6
+    },
+    {
+      "id": "e:sync-audit",
+      "from": "comp:sync-toolbar",
+      "to": "logic:record-audit",
+      "kind": "handles",
+      "order": 7,
+      "dataLabel": "count"
+    },
+    {
+      "id": "e:sync-status",
+      "from": "comp:sync-toolbar",
+      "to": "ui:sync-status",
+      "kind": "mutates",
+      "order": 8,
+      "dataLabel": "textContent"
+    },
+    {
+      "id": "e:sync-rerender",
+      "from": "comp:sync-toolbar",
+      "to": "comp:task-list",
+      "kind": "triggers",
+      "order": 9,
+      "dataLabel": "onTasksChanged()"
+    },
+    {
+      "id": "e:mark-synced-store",
+      "from": "logic:mark-synced",
+      "to": "store:tasks",
+      "kind": "mutates",
+      "order": 1,
+      "dataLabel": "synced = true"
+    },
+    {
+      "id": "e:mark-exported-store",
+      "from": "logic:mark-exported",
+      "to": "store:notes",
+      "kind": "mutates",
+      "order": 1,
+      "dataLabel": "exported = true"
+    },
+    {
+      "id": "e:audit-store",
+      "from": "logic:record-audit",
+      "to": "store:audit",
+      "kind": "mutates",
+      "order": 1,
+      "dataLabel": "push(record)"
+    },
+    {
+      "id": "e:toggle-logic",
+      "from": "ui:task-toggle",
+      "to": "logic:toggle-task",
+      "kind": "triggers",
+      "order": 1,
+      "dataLabel": "task.id",
+      "async": true
+    },
+    {
+      "id": "e:toggle-rerender",
+      "from": "ui:task-toggle",
+      "to": "comp:task-list",
+      "kind": "triggers",
+      "order": 2,
+      "dataLabel": "render()"
+    },
+    {
+      "id": "e:del-logic",
+      "from": "ui:task-delete",
+      "to": "logic:remove-task",
+      "kind": "triggers",
+      "order": 1,
+      "dataLabel": "task.id"
+    },
+    {
+      "id": "e:del-rerender",
+      "from": "ui:task-delete",
+      "to": "comp:task-list",
+      "kind": "triggers",
+      "order": 2,
+      "dataLabel": "render()"
+    }
+  ]
+}
